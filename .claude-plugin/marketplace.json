@@ -1,0 +1,15 @@
+{
+  "name": "triangulate",
+  "owner": { "name": "triangulate" },
+  "metadata": { "description": "Fast, self-checking web research for Claude Code." },
+  "plugins": [
+    {
+      "name": "triangulate",
+      "source": "./",
+      "version": "0.1.0",
+      "description": "Fast, self-checking web research: three engines with separate jobs, gap-filling analyst subagents, and claim verification against source pages.",
+      "category": "research",
+      "keywords": ["research", "fact-check", "citations"]
+    }
+  ]
+}

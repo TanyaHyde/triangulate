@@ -1,0 +1,7 @@
+{
+  "name": "triangulate",
+  "version": "0.1.0",
+  "description": "Fast, self-checking web research for Claude Code. Parallel finds sources, last30days reads the social pulse, Firecrawl gets primary pages; subagents fill gaps and fact-check every key claim against the page it came from.",
+  "license": "MIT",
+  "keywords": ["research", "fact-check", "parallel", "firecrawl", "last30days", "subagents", "citations"]
+}
