@@ -29,7 +29,8 @@ Write `tri` and `<run>` out as full absolute paths in every Shell command and ev
 Shell variables do not carry over between commands.
 
 Keys come from the environment or `~/.config/triangulate/.env`. Never print or paste them.
-If `PARALLEL_API_KEY` is missing, stop and ask the user to set it. Do not invent a key.
+If `PARALLEL_API_KEY` is missing, stop and ask the user to set it locally with
+`python3 <SKILL>/scripts/setup-keys.py`, or as a Cloud Agents Runtime Secret. Do not invent a key.
 
 Run `tri doctor`. Parallel is required. Firecrawl scrape and JSON extract work without a key;
 `tri map` needs `FIRECRAWL_API_KEY`. last30days is optional. If an optional tool or map is missing,

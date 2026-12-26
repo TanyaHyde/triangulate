@@ -69,16 +69,25 @@ git clone https://github.com/TanyaHyde/triangulate.git
 
 Cloud agents for this repo use `.cursor/environment.json`.
 
-**2. Keys.**
+**2. Keys.** Never put real keys in this repository.
+
+Local machine:
 ```bash
-mkdir -p ~/.config/triangulate
-cp triangulate/.env.example ~/.config/triangulate/.env   # then add your keys
+python3 skills/triangulate/scripts/setup-keys.py
+python3 skills/triangulate/scripts/setup-keys.py --check
 ```
+The script writes `~/.config/triangulate/.env` with mode 600. Input is hidden.
+You can also export the variables in your shell, or copy `.env.example` to that path and edit it.
+
+Cloud agent: add the same names as Runtime Secrets in the Cloud Agents dashboard
+([Secrets & network](https://docs.grok.com/build/agents-window/cloud-agent/security-network)).
+Secrets are injected when an agent starts, so start a new run after you add them.
+A local terminal script does not give a cloud VM those keys.
+
 - `PARALLEL_API_KEY` (required): [platform.parallel.ai](https://platform.parallel.ai)
 - `FIRECRAWL_API_KEY` (recommended): [firecrawl.dev](https://www.firecrawl.dev/app/api-keys).
   Scrape and JSON extract also work without a key. `map` needs the key.
 
-Keys exported in the environment work too. In a Grok Build cloud agent, set them as environment secrets.
 Never paste a key into chat.
 
 **3. last30days (recommended).**
@@ -126,6 +135,7 @@ command saves raw output to the run folder and prints a short summary, so the ag
 
 | Command | Does |
 |---|---|
+| `setup-keys.py` | Writes keys to `~/.config/triangulate/.env` (never the repo) |
 | `doctor [--live]` | Checks keys, Python, last30days |
 | `l30` | Prints the last30days script path, if installed |
 | `init <slug> --mode M` | Creates a run folder |
