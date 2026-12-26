@@ -6,16 +6,14 @@ Most research agents search once, summarize what they find, and cite pages that 
 summary claims. triangulate does three things differently:
 
 1. **Three engines, three jobs.** Each tool does what it is best at, and nothing else.
-2. **Subagents find the gaps.** Analysts read the first sweep, list what is missing (unanswered questions,
-   claims with one source, conflicts, no primary source), and run targeted searches to fill it.
+2. **A trifecta of researchers.** Evidence, counter, and pulse cover the question with non-overlapping jobs.
 3. **Every key claim is checked against its page.** A script confirms each quote is really on the cited
    page and counts independent sites. Verifier subagents then try to disprove the claims that matter.
 
 You get a short brief: the answer first, findings with confidence labels, where sources disagree, what
 people are saying, open gaps, and numbered sources. Runs take 5 to 35 minutes, not hours.
 
-This clone is the Grok Build host. Claude Code slash commands, the Claude Agent tool, and `~/.claude`
-install paths are not the runtime.
+This clone is the Grok Build host. Write a config, fire it off, and the run can finish unattended.
 
 ## The three engines
 
@@ -30,18 +28,19 @@ brief says what was skipped.
 
 ## How a run works
 
-1. **Scope.** The question becomes 2 to 6 sub-questions.
+1. **Scope.** A JSON or YAML config sets the question, mode, scope, lenses, budget, and delivery target.
+   Headless runs do not pause for clarifying questions.
 2. **First sweep.** A deep-research task starts in the background, last30days runs in the background with
-   a host-written `--plan`, and several Parallel searches run at once (different wording, a date filter,
-   and one search for critics). The best pages are fetched in full.
-3. **Analyze and fill gaps.** Analyst subagents (Grok Build `CreateAgent`, in parallel, one per group of
-   sub-questions) turn pages into claims with exact quotes, list the gaps, and search again only for
-   those gaps. They stop when a round finds little new.
+   a host-written `--plan`, and several Parallel searches run at once. The best pages are fetched in full.
+3. **Trifecta.** Three researchers run in parallel:
+   - **Evidence** — primary sources, official docs, filings, hard data
+   - **Counter** — critics, failure cases, dissenting data, steelmanned objections
+   - **Pulse** — practitioners and last30days sentiment, labelled as opinion
 4. **Verify.** A script checks every quote and counts independent sites. Verifier subagents check numbers,
-   trace claims back to their origin (three articles copying one press release count as one source), and
-   search for contradicting evidence.
-5. **Brief.** Findings with high / medium / low confidence, disagreements, social pulse, gaps, sources,
-   and a footer with time, estimated cost, and pages read.
+   trace claims back to their origin, and search for contradicting evidence. `tri verify` fails closed.
+5. **Brief and deliver.** Findings with high / medium / low confidence, disagreements, social pulse, gaps,
+   sources, and a footer with time, estimated cost, and pages read. `tri deliver` copies artifacts to the
+   configured folder and writes a `DONE` marker.
 
 ## Modes
 
@@ -51,11 +50,11 @@ brief says what was skipped.
 | Estimated API cost | under $0.10 | $0.15–0.50 | $0.75–2.00 |
 | Pages read | up to 8 | up to 20 | up to 40 |
 | Gap rounds | 0 | 1 | 2 |
-| Subagents | none | 2 analysts + 1 verifier | up to 4 analysts + 2 verifiers |
+| Subagents | 3 researchers | 3 researchers + 1 verifier | 3 researchers + 2 verifiers |
 
 Costs are estimates of API spend only (Parallel and Firecrawl). Subagent model usage is billed by the
-Grok Build plan as normal. If a run passes its time box, it skips the remaining gap rounds and goes straight
-to verification.
+Grok Build plan as normal. Budgets in the config are enforced by `tri.py`. If a run passes its time box,
+it skips the remaining gap rounds and goes straight to verification.
 
 ## Install
 
@@ -91,15 +90,16 @@ A local terminal script does not give a cloud VM those keys.
 Never paste a key into chat.
 
 **3. last30days (recommended).**
-Install the last30days skill in Grok Build. `tri.py l30` searches the Grok Build plugin cache and
-`~/.cursor` first, then leftover Claude paths. Reddit, Hacker News, Polymarket and GitHub work with no
+Install the last30days skill in Grok Build. `tri.py l30` searches the Grok Build plugin cache,
+`~/.grok`, and `~/.cursor` first, then leftover Claude paths. Reddit, Hacker News, Polymarket and GitHub work with no
 setup. last30days needs Python 3.12 or newer, and under an agent it requires `--plan`.
 
 **4. Check.**
 ```bash
 python3 skills/triangulate/scripts/tri.py doctor --live
+python3 skills/triangulate/scripts/tri.py doctor --strict
 ```
-Without `PARALLEL_API_KEY`, doctor still runs and reports `NOT READY`.
+Without `PARALLEL_API_KEY`, doctor still runs and reports `NOT READY`. `--strict` exits non-zero.
 
 ## Use
 
@@ -111,17 +111,29 @@ triangulate quick: what does Cloudflare R2 charge for egress?
 triangulate deep: compare the top three open-source vector databases for a 50M-row workload
 ```
 
-You can also just ask "research ..." and the skill triggers.
+Config-driven / unattended:
+
+```bash
+python3 skills/triangulate/scripts/tri.py run research.example.yaml
+python3 skills/triangulate/scripts/headless.py research.example.json
+```
+
+In Grok Build, `/triangulate` starts `.grok/workflows/triangulate.js`.
 
 Each run writes a folder in your current directory, `research/<date>-<slug>/`:
 
 ```
 brief.md          the answer
+config.json       validated config snapshot
+state.json        phase machine
 claims.jsonl      every claim, with source URLs and exact quotes
+claims/           evidence / counter / pulse claim files
+coverage/         per-lens coverage notes
 check.jsonl       quote check + independent-site count per claim
 verdicts/         verifier rulings
 pages/            full text of every page read (cached: re-runs don't pay twice)
 sources.jsonl     every URL found, and which searches found it
+engines.json      parallel / firecrawl / last30days status
 tasks/ social/    deep-research and social-pulse output
 spend.jsonl       estimated cost per API call
 ```
@@ -136,23 +148,28 @@ command saves raw output to the run folder and prints a short summary, so the ag
 | Command | Does |
 |---|---|
 | `setup-keys.py` | Writes keys to `~/.config/triangulate/.env` (never the repo) |
-| `doctor [--live]` | Checks keys, Python, last30days |
+| `doctor [--live] [--strict]` | Checks keys, Python, last30days |
 | `l30` | Prints the last30days script path, if installed |
 | `init <slug> --mode M` | Creates a run folder |
+| `run <config>` | Starts a config-driven run |
+| `resume <run>` | Prints the next phase |
 | `search <run> <plan.json>` | Runs many Parallel searches at once, dedupes URLs, ranks candidates |
 | `pulse <run> "<q>"` | 10-second cited orientation (Parallel Responses, low effort) |
 | `task <run> "<q>" --processor core` | Starts a Parallel deep-research task in the background |
 | `task-wait <run>` | Collects finished tasks and their citations |
-| `fetch <run> --ids a,b` | Full page text: Parallel Extract first, Firecrawl when a page comes back thin. Hard domains (LinkedIn, Medium) try Firecrawl first, then Parallel Extract |
+| `fetch <run> --ids a,b` | Full page text: Parallel Extract first, Firecrawl when a page comes back thin |
 | `map <site> --search term` | Lists pages on a site (Firecrawl) |
-| `extract-json <run> <url> --prompt` | Pulls exact fields from one page (Firecrawl) |
+| `extract-json <run> <url> --prompt` | Pulls exact fields from one page (Firecrawl) and registers the source |
 | `check <run>` | Merges claims, checks every quote against its page, counts independent sites |
 | `quote <run> <id> "<phrase>"` | Prints the page's exact sentences for a phrase, ready to paste as a quote |
-| `status <run>` | Elapsed time, estimated spend, counts |
-| `verify <run>` | Fail closed on id drift, quote-status drift, spend math, and broken hand-offs |
+| `status <run> [--json]` | Elapsed time, estimated spend, counts, phase |
+| `verify <run>` | Fail-closed integrity, citations, quotes, verdicts, spend |
+| `deliver <run>` | Copies artifacts, writes `DONE`, optional webhook/notify |
 
 Social-network URLs (X, Instagram, TikTok, Facebook, Threads) are skipped by `fetch` by default:
 Firecrawl bills about 30 credits per page there, and last30days already covers social. Use `--social` to force it.
+
+YAML configs use a small stdlib subset (maps, lists, scalars, comments). Invalid configs fail with a clear error.
 
 ## Limits
 

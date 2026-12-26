@@ -19,17 +19,20 @@ import tri  # noqa: E402
 QUOTE = "SQLite is a C-language library that implements a SQL database engine."
 PAGE_URL = "https://example.com/sqlite"
 UNREAD_URL = "https://example.com/unread-hit"
+WIKI_URL = "https://en.wikipedia.org/wiki/SQLite_(database)"
 
 
 def _write_run(base: Path, **opts) -> Path:
     run = base
-    for sub in ("search", "pages", "claims", "gaps", "plans", "verdicts", "social", "tasks"):
+    for sub in ("search", "pages", "claims", "gaps", "plans", "verdicts", "social", "tasks", "coverage"):
         (run / sub).mkdir(parents=True, exist_ok=True)
-    (run / "run.json").write_text(json.dumps({"slug": "fixture", "mode": "quick", "started": 0}))
+    mode = opts.get("mode", "quick")
+    (run / "run.json").write_text(json.dumps({"slug": "fixture", "mode": mode, "started": 0}))
 
+    page_url = opts.get("page_url", PAGE_URL)
     sources = [{
-        "id": tri.url_id(PAGE_URL),
-        "url": PAGE_URL,
+        "id": tri.url_id(page_url),
+        "url": page_url,
         "title": "SQLite",
         "date": "2026-01-01",
         "excerpt": "",
@@ -67,49 +70,84 @@ def _write_run(base: Path, **opts) -> Path:
         ]
         (run / "candidates.txt").write_text("\n".join(lines) + "\n")
 
-    uid = tri.url_id(PAGE_URL)
+    uid = tri.url_id(page_url)
     (run / "pages" / f"{uid}.md").write_text(
-        f"---\nurl: {PAGE_URL}\ntitle: 'SQLite'\ndate: 2026-01-01\nvia: fixture\n"
+        f"---\nurl: {page_url}\ntitle: 'SQLite'\ndate: 2026-01-01\nvia: fixture\n"
         f"fetched: 2026-01-01T00:00:00\n---\n\n{QUOTE}\n"
     )
+    quote = opts.get("quote", QUOTE)
     (run / "claims.jsonl").write_text(json.dumps({
         "id": "A1-1",
         "importance": "key",
         "kind": "fact",
         "claim": "SQLite is a SQL library.",
-        "sources": [{"url": PAGE_URL, "quote": QUOTE, "primary": True}],
+        "sources": [{"url": page_url, "quote": quote, "primary": True}],
     }) + "\n")
+    status = opts.get("quote_status", "exact")
     (run / "check.jsonl").write_text(json.dumps({
         "id": "A1-1",
         "importance": "key",
         "kind": "fact",
         "independent_domains": 1,
-        "quotes": [{"url": PAGE_URL, "status": "exact", "score": 1.0}],
-        "flag": [],
+        "quotes": [{"url": page_url, "status": status, "score": 1.0 if status == "exact" else 0.1}],
+        "flag": [] if status == "exact" else ["quote:" + status],
         "primary_source": True,
     }) + "\n")
+    usd = opts.get("usd", 0.001)
     (run / "spend.jsonl").write_text(json.dumps({
-        "t": 0, "item": "search:fast", "usd": 0.001, "note": "q1",
+        "t": 0, "item": "search:fast", "usd": usd, "note": "q1",
     }) + "\n")
 
-    cites = PAGE_URL
-    if opts.get("cite_unfetched"):
-        cites += f" {UNREAD_URL}"
-    footer = "quick"
-    if opts.get("partial"):
-        footer += " · Partial: last30days failed (no sources)"
-    (run / "brief.md").write_text(
-        "# Fixture question\n"
-        "**Answer:** SQLite is a SQL library.\n\n"
-        "## Findings\n"
-        "1. **SQLite is a SQL library** (confidence: high). It is a C library. [1]\n"
-        "## Sources\n"
-        f"[1] SQLite, example.com, 2026. {cites}\n\n"
-        "---\n"
-        f"{footer}\n"
-    )
+    if opts.get("verdict"):
+        (run / "verdicts" / "v1.jsonl").write_text(json.dumps({
+            "id": "A1-1", "verdict": opts["verdict"], "confidence": "high",
+            "reason": "fixture", "evidence": [], "fixed_quote": None,
+        }) + "\n")
+
+    if not opts.get("missing_brief"):
+        cites = page_url
+        if opts.get("cite_unfetched"):
+            cites += f" {UNREAD_URL}"
+        footer = mode
+        if opts.get("partial"):
+            footer += " · Partial: last30days failed (no sources)"
+        finding = opts.get(
+            "finding",
+            "1. **SQLite is a SQL library** (confidence: high). It is a C library. [1]",
+        )
+        disputed = ""
+        if opts.get("disputed"):
+            disputed = "## Disputed\n- SQLite is a SQL library. Verifier refuted it.\n"
+        sources_block = opts.get("sources_block", f"[1] SQLite, example.com, 2026. {cites}")
+        (run / "brief.md").write_text(
+            "# Fixture question\n"
+            "**Answer:** SQLite is a SQL library.\n\n"
+            "## Findings\n"
+            f"{finding}\n"
+            f"{disputed}"
+            "## Sources\n"
+            f"{sources_block}\n\n"
+            "---\n"
+            f"{footer}\n"
+        )
     if opts.get("social"):
         (run / "social" / "last30days.md").write_text(opts["social"])
+    if opts.get("malformed_jsonl"):
+        (run / "spend.jsonl").write_text('{"t":0,"item":"search:fast","usd":0.001}\nNOT JSON\n')
+    if opts.get("json_extract"):
+        jurl = "https://example.com/pricing"
+        jid = tri.url_id(jurl)
+        (run / "pages" / f"{jid}.json").write_text(json.dumps({"url": jurl, "data": {"price": "$5"}}))
+        if opts.get("register_json"):
+            sources.append({
+                "id": jid, "url": jurl, "title": "Pricing", "date": None,
+                "excerpt": "", "found_by": ["extract-json"], "domain": "example.com",
+            })
+            (run / "sources.jsonl").write_text("".join(json.dumps(s) + "\n" for s in sources))
+            (run / "candidates.txt").write_text("\n".join(
+                f"{r['id']}\t{r['url']}\t{r.get('date')}\t{','.join(r.get('found_by', []))}\t{r.get('title', '')}"
+                for r in sources
+            ) + "\n")
     return run
 
 
@@ -145,10 +183,7 @@ class VerifyTests(unittest.TestCase):
         run = _write_run(self.root / "bad-cand", unread_source=True, candidates_mismatch=True)
         proc = _verify(run)
         self.assertNotEqual(proc.returncode, 0)
-        self.assertTrue(
-            "candidates.txt" in proc.stdout,
-            proc.stdout,
-        )
+        self.assertTrue("candidates.txt" in proc.stdout, proc.stdout)
 
     def test_unfetched_brief_citation_fails(self):
         run = _write_run(self.root / "unfetched", cite_unfetched=True)
@@ -172,6 +207,87 @@ class VerifyTests(unittest.TestCase):
         proc = _verify(run)
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("Partial:", proc.stdout)
+
+    def test_missing_brief_fails(self):
+        run = _write_run(self.root / "no-brief", missing_brief=True)
+        proc = _verify(run)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("brief.md is missing", proc.stdout)
+
+    def test_uncited_finding_fails(self):
+        run = _write_run(
+            self.root / "uncited",
+            finding="1. **SQLite is a SQL library** (confidence: high). It is a C library.",
+        )
+        proc = _verify(run)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("uncited", proc.stdout)
+
+    def test_brief_without_urls_fails(self):
+        run = _write_run(self.root / "no-url", sources_block="[1] SQLite, example.com, 2026.")
+        proc = _verify(run)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertTrue("no URL" in proc.stdout or "no URLs" in proc.stdout, proc.stdout)
+
+    def test_missing_key_quote_fails(self):
+        run = _write_run(
+            self.root / "missing-quote",
+            quote="this sentence is not on the page",
+            quote_status="missing",
+        )
+        proc = _verify(run)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("missing", proc.stdout)
+
+    def test_refuted_claim_outside_disputed_fails(self):
+        run = _write_run(self.root / "refuted", verdict="refuted")
+        proc = _verify(run)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("Disputed", proc.stdout)
+
+    def test_refuted_claim_in_disputed_passes(self):
+        run = _write_run(
+            self.root / "refuted-ok",
+            verdict="refuted",
+            finding="1. **Other finding** (confidence: low). Something else. [1]",
+            disputed=True,
+        )
+        proc = _verify(run)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_standard_without_verdicts_fails(self):
+        run = _write_run(self.root / "std", mode="standard")
+        proc = _verify(run)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("verdict", proc.stdout)
+
+    def test_standard_with_verdicts_passes(self):
+        run = _write_run(self.root / "std-ok", mode="standard", verdict="confirmed")
+        proc = _verify(run)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_negative_spend_fails(self):
+        run = _write_run(self.root / "neg", usd=-1)
+        proc = _verify(run)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("negative spend", proc.stdout)
+
+    def test_parenthesized_url_passes(self):
+        run = _write_run(self.root / "wiki", page_url=WIKI_URL)
+        proc = _verify(run)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_malformed_jsonl_fails(self):
+        run = _write_run(self.root / "bad-jsonl", malformed_jsonl=True)
+        proc = _verify(run)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("malformed JSONL", proc.stdout)
+
+    def test_unregistered_json_extract_fails(self):
+        run = _write_run(self.root / "json-page", json_extract=True)
+        proc = _verify(run)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("not registered", proc.stdout)
 
 
 if __name__ == "__main__":

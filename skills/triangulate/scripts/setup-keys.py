@@ -31,24 +31,50 @@ def env_path() -> Path:
     return Path.home() / ".config" / "triangulate" / ".env"
 
 
+def _strip_env_value(raw: str) -> str:
+    raw = raw.strip()
+    if not raw:
+        return ""
+    if raw[0] in "'\"":
+        q = raw[0]
+        end = raw.find(q, 1)
+        return raw[1:end] if end != -1 else raw[1:]
+    if " #" in raw:
+        raw = raw.split(" #", 1)[0]
+    return raw.strip().strip("'\"")
+
+
 def read_existing(path: Path) -> dict[str, str]:
     found: dict[str, str] = {}
     if not path.is_file():
         return found
     for line in path.read_text(errors="ignore").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
-        name, value = line.split("=", 1)
+        name, value = stripped.split("=", 1)
         name = name.replace("export ", "").strip()
         if name in {k[0] for k in KEYS}:
-            found[name] = value.strip().strip("'\"")
+            found[name] = _strip_env_value(value)
     return found
 
 
+def _mkdir_owned(path: Path) -> None:
+    """Create missing parents and chmod only directories this script created."""
+    missing: list[Path] = []
+    cur = path
+    while not cur.exists():
+        missing.append(cur)
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    path.mkdir(parents=True, exist_ok=True)
+    for d in missing:
+        os.chmod(d, stat.S_IRWXU)
+
+
 def write_env(path: Path, values: dict[str, str]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    os.chmod(path.parent, stat.S_IRWXU)
+    _mkdir_owned(path.parent)
     lines = [
         "# triangulate keys. Do not commit this file.",
         "# Required: https://platform.parallel.ai",
