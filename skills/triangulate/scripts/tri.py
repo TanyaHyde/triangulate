@@ -11,13 +11,14 @@ Commands
   pulse <run> "<question>"       quick cited answer (Parallel Responses, low effort)
   task <run> "<question>"        start a Parallel deep-research Task (background)
   task-wait <run>                wait for open Tasks, save results and citations
-  fetch <run> [urls...]          full page text: Parallel Extract, Firecrawl fallback
+  fetch <run> [urls...]          full page text: Parallel Extract, Firecrawl fallback (hard domains reverse that order)
   map <url> [--search term]      list pages on a site (Firecrawl)
   extract-json <run> <url> --prompt "..."   structured fields from one page (Firecrawl)
   claims <run>                   merge claims/*.jsonl into claims.jsonl
   check <run>                    merge claims, then quote check + source independence for every claim
   quote <run> <id|url> "<phrase>"  print the page's exact sentences matching a phrase
   status <run>                   elapsed time, estimated spend, counts
+  verify <run>                   check run-folder integrity, quote math, and hand-offs
   l30                            print the last30days script path, if installed
 """
 from __future__ import annotations
@@ -60,11 +61,19 @@ SOCIAL_DOMAINS = ("x.com", "twitter.com", "instagram.com", "tiktok.com", "facebo
 # ---------- setup ----------
 
 def load_env() -> None:
-    """Fill missing keys from ~/.config/triangulate/.env, then ./.env (only our keys)."""
+    """Fill missing keys from TRIANGULATE_ENV_FILE, ~/.config/triangulate/.env, then ./.env."""
     wanted = ("PARALLEL_API_KEY", "FIRECRAWL_API_KEY")
-    for path in (Path.home() / ".config/triangulate/.env", Path.cwd() / ".env"):
-        if not path.is_file():
+    paths: list[Path] = []
+    override = os.environ.get("TRIANGULATE_ENV_FILE", "").strip()
+    if override:
+        paths.append(Path(override).expanduser())
+    paths.extend((Path.home() / ".config/triangulate/.env", Path.cwd() / ".env"))
+    seen: set[str] = set()
+    for path in paths:
+        keyp = str(path)
+        if keyp in seen or not path.is_file():
             continue
+        seen.add(keyp)
         for line in path.read_text(errors="ignore").splitlines():
             m = re.match(r"\s*(?:export\s+)?([A-Z_]+)\s*=\s*(.*)\s*$", line)
             if m and m.group(1) in wanted and not os.environ.get(m.group(1)):
@@ -105,7 +114,11 @@ def par(path: str, body: dict | None = None, method: str = "POST", timeout: int 
 
 
 def fc(path: str, body: dict, timeout: int = 120) -> dict:
-    return http("POST", FIRECRAWL + path, {"Authorization": "Bearer " + key("FIRECRAWL_API_KEY")}, body, timeout)
+    headers = {}
+    token = os.environ.get("FIRECRAWL_API_KEY", "")
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    return http("POST", FIRECRAWL + path, headers, body, timeout)
 
 
 # ---------- run folder helpers ----------
@@ -206,17 +219,38 @@ def _add_sources(run: Path, rows: list[dict]) -> int:
                        "found_by": r.get("found_by", []), "domain": domain(r["url"])}
             new += 1
     write_jsonl(path, list(have.values()))
+    write_candidates(run)
     return new
+
+
+def write_candidates(run: Path) -> None:
+    """Keep candidates.txt in lockstep with sources.jsonl after every hand-off."""
+    src = read_jsonl(run / "sources.jsonl")
+    src.sort(key=lambda r: (-len(r.get("found_by", [])), r.get("date") is None))
+    body = "\n".join(
+        f"{r['id']}\t{r['url']}\t{r.get('date')}\t{','.join(r.get('found_by', []))}\t{r.get('title', '')}"
+        for r in src
+    )
+    (run / "candidates.txt").write_text(body + ("\n" if src else ""))
 
 
 # ---------- commands ----------
 
 def find_l30() -> str | None:
     home = Path.home()
-    pats = [str(home / ".claude/skills/last30days/scripts/last30days.py"),
-            str(home / ".claude/plugins/cache/*/last30days*/*/scripts/last30days.py"),
-            str(home / ".claude/plugins/cache/*/*/*/skills/last30days/scripts/last30days.py"),
-            str(home / ".claude/plugins/marketplaces/last30days*/scripts/last30days.py")]
+    # Grok Build / Cursor first, then leftover Claude Code install paths.
+    pats = [
+        str(home / ".cursor/skills/last30days/scripts/last30days.py"),
+        str(home / ".cursor/plugins/cache/*/skills/last30days/scripts/last30days.py"),
+        str(home / ".cursor/plugins/cache/*/*/skills/last30days/scripts/last30days.py"),
+        str(home / ".cursor/plugins/cache/*/*/*/skills/last30days/scripts/last30days.py"),
+        str(home / ".cursor/plugins/cache/*/*/*/*/skills/last30days/scripts/last30days.py"),
+        str(home / ".agents/skills/last30days/scripts/last30days.py"),
+        str(home / ".claude/skills/last30days/scripts/last30days.py"),
+        str(home / ".claude/plugins/cache/*/last30days*/*/scripts/last30days.py"),
+        str(home / ".claude/plugins/cache/*/*/*/skills/last30days/scripts/last30days.py"),
+        str(home / ".claude/plugins/marketplaces/last30days*/scripts/last30days.py"),
+    ]
     for p in pats:
         hits = sorted(glob.glob(p))
         if hits:
@@ -226,26 +260,38 @@ def find_l30() -> str | None:
 
 def cmd_doctor(a) -> None:
     ok = True
-    print(f"python   {sys.version.split()[0]}  {'ok' if sys.version_info >= (3, 9) else 'NEED 3.9+'}")
+    py_ok = sys.version_info >= (3, 12)
+    print(f"python   {sys.version.split()[0]}  {'ok' if py_ok else 'NEED 3.12+'}")
+    ok = ok and py_ok
     for name, where in (("PARALLEL_API_KEY", "https://platform.parallel.ai"),
                         ("FIRECRAWL_API_KEY", "https://www.firecrawl.dev/app/api-keys")):
         if os.environ.get(name):
             print(f"{name:18} set")
         else:
             ok = ok and name != "PARALLEL_API_KEY"
-            print(f"{name:18} MISSING  get one at {where}, then add it to ~/.config/triangulate/.env")
+            extra = ""
+            if name == "FIRECRAWL_API_KEY":
+                extra = "  keyless scrape and JSON extract still work; map needs a key"
+            print(f"{name:18} MISSING  get one at {where}, then add it to ~/.config/triangulate/.env{extra}")
     l30 = find_l30()
-    print(f"last30days         {l30 or 'not found (optional: social layer is skipped). Install: /plugin marketplace add mvanhorn/last30days-skill'}")
+    print(f"last30days         {l30 or 'not found (optional: social layer is skipped). Install the last30days skill in Grok Build, or place last30days.py under ~/.cursor/skills/last30days/'}")
     if a.live:
         if os.environ.get("PARALLEL_API_KEY"):
             r = par("/v1/search", {"objective": "connectivity test", "search_queries": ["example domain"],
                                    "mode": "fast", "advanced_settings": {"max_results": 1}})
             print("parallel live      " + ("ok" if "results" in r else "FAIL " + r.get("_error", str(r))[:200]))
             ok = ok and "results" in r
+        r = fc("/v2/scrape", {"url": "https://example.com", "formats": ["markdown"]})
+        print("firecrawl live     " + ("ok" if r.get("success") else "FAIL " + r.get("_error", str(r))[:200]))
+        # Firecrawl is optional: report live status, but do not flip overall readiness.
         if os.environ.get("FIRECRAWL_API_KEY"):
-            r = fc("/v2/scrape", {"url": "https://example.com", "formats": ["markdown"]})
-            print("firecrawl live     " + ("ok" if r.get("success") else "FAIL " + r.get("_error", str(r))[:200]))
+            mapped = fc("/v2/map", {"url": "https://example.com", "limit": 1})
+            print("firecrawl map      " + ("ok" if mapped.get("success") else "FAIL " + mapped.get("_error", str(mapped))[:200]))
+        else:
+            print("firecrawl map      SKIP  map needs FIRECRAWL_API_KEY")
     print("READY" if ok else "NOT READY: Parallel is required. Firecrawl and last30days are optional but recommended.")
+    if a.live and not ok:
+        sys.exit(1)
 
 
 def cmd_l30(a) -> None:
@@ -326,8 +372,7 @@ def _print_candidates(run: Path, top: int, only: set | None = None) -> None:
         mark = "*" if r["id"] in fetched else " "
         lines.append(f"{mark} {r['id']} | hits {len(r.get('found_by', []))} | {r.get('date') or '----------'} | "
                      f"{r['domain']} | {r.get('title', '')[:70]}")
-    (run / "candidates.txt").write_text("\n".join(
-        f"{r['id']}\t{r['url']}\t{r.get('date')}\t{','.join(r.get('found_by', []))}\t{r.get('title', '')}" for r in all_src))
+    write_candidates(run)
     scope = "from these searches" if only else "overall"
     print(f"top {min(top, len(src))} candidates {scope} (* = already fetched; full list in candidates.txt):")
     print("\n".join(lines))
@@ -430,31 +475,57 @@ def fetch_urls(run: Path, urls: list[str], objective: str = "", social: bool = F
         results += [(u, "SKIPPED social (use last30days, or --social)", 0) for u in todo if domain(u) in SOCIAL_DOMAINS]
         todo = [u for u in todo if domain(u) not in SOCIAL_DOMAINS]
     retry: list[str] = []
-    have_fc = bool(os.environ.get("FIRECRAWL_API_KEY"))
-    easy = [u for u in todo if not (have_fc and domain(u) in HARD_DOMAINS)]
-    retry += [u for u in todo if u not in easy]
-    for i in range(0, len(easy), 10):
-        batch = easy[i:i + 10]
-        body = {"urls": batch, "advanced_settings": {"full_content": {"max_chars_per_result": 60000}}}
-        if objective:
-            body["objective"] = objective
-        r = par("/v1/extract", body, timeout=120)
-        if "_error" in r:
-            retry += batch
-            continue
-        spend(run, "extract", COST["extract"] * len(batch), f"{len(batch)} urls")
-        got = set()
-        for x in r.get("results", []):
-            u = norm_url(x.get("url", ""))
-            text = x.get("full_content") or "\n\n".join(x.get("excerpts") or [])
-            if len(text) >= THIN_PAGE:
-                _save_page(run, u, x.get("title", ""), x.get("publish_date"), text, "parallel-extract")
-                results.append((u, "parallel", len(text)))
-                got.add(u)
-        retry += [u for u in batch if u not in got]
-    if retry and have_fc:
+    have_fc = True  # scrape works keyless; a key raises limits and unlocks map
+    have_par = bool(os.environ.get("PARALLEL_API_KEY"))
+    hard = [u for u in todo if domain(u) in HARD_DOMAINS]
+    easy = [u for u in todo if domain(u) not in HARD_DOMAINS]
+    hard_failed: list[str] = []
+    if hard and have_fc:
         with cf.ThreadPoolExecutor(max_workers=5) as ex:
-            for u, r in ex.map(_firecrawl_page, retry):
+            for u, r in ex.map(_firecrawl_page, hard):
+                d = r.get("data") or {}
+                text = d.get("markdown") or ""
+                credits = (d.get("metadata") or {}).get("creditsUsed", 1)
+                if r.get("success"):
+                    spend(run, "firecrawl:scrape", COST["firecrawl:credit"] * credits, u)
+                if r.get("success") and len(text) >= 200:
+                    meta = d.get("metadata") or {}
+                    s = src.get(url_id(u), {})
+                    _save_page(run, u, meta.get("title", s.get("title", "")), s.get("date") or meta.get("publishedTime"), text, "firecrawl")
+                    results.append((u, "firecrawl", len(text)))
+                else:
+                    hard_failed.append(u)
+    else:
+        hard_failed = list(hard)
+    extract = easy + hard_failed
+    if have_par:
+        for i in range(0, len(extract), 10):
+            batch = extract[i:i + 10]
+            body = {"urls": batch, "advanced_settings": {"full_content": {"max_chars_per_result": 60000}}}
+            if objective:
+                body["objective"] = objective
+            r = par("/v1/extract", body, timeout=120)
+            if "_error" in r:
+                retry += batch
+                continue
+            spend(run, "extract", COST["extract"] * len(batch), f"{len(batch)} urls")
+            got = set()
+            for x in r.get("results", []):
+                u = norm_url(x.get("url", ""))
+                text = x.get("full_content") or "\n\n".join(x.get("excerpts") or [])
+                if len(text) >= THIN_PAGE:
+                    _save_page(run, u, x.get("title", ""), x.get("publish_date"), text, "parallel-extract")
+                    results.append((u, "parallel", len(text)))
+                    got.add(u)
+            retry += [u for u in batch if u not in got]
+    else:
+        retry += extract
+    # Hard domains already tried Firecrawl; only easy URLs get a Firecrawl retry.
+    fc_retry = [u for u in retry if domain(u) not in HARD_DOMAINS]
+    hard_still = [u for u in retry if domain(u) in HARD_DOMAINS]
+    if fc_retry and have_fc:
+        with cf.ThreadPoolExecutor(max_workers=5) as ex:
+            for u, r in ex.map(_firecrawl_page, fc_retry):
                 d = r.get("data") or {}
                 text = d.get("markdown") or ""
                 credits = (d.get("metadata") or {}).get("creditsUsed", 1)
@@ -467,8 +538,9 @@ def fetch_urls(run: Path, urls: list[str], objective: str = "", social: bool = F
                     results.append((u, "firecrawl", len(text)))
                 else:
                     results.append((u, "FAILED " + (r.get("_error") or r.get("error") or "thin page")[:80], 0))
-    elif retry:
-        results += [(u, "FAILED (no Firecrawl key for fallback)", 0) for u in retry]
+    elif fc_retry:
+        results += [(u, "FAILED (Firecrawl fallback unavailable)", 0) for u in fc_retry]
+    results += [(u, "FAILED (Firecrawl then Parallel)", 0) for u in hard_still]
     add_sources(run, [{"url": u, "found_by": ["fetch"]} for u, via, n in results if n])
     return results
 
@@ -496,6 +568,8 @@ def cmd_fetch(a) -> None:
 
 
 def cmd_map(a) -> None:
+    if not os.environ.get("FIRECRAWL_API_KEY"):
+        sys.exit("ERROR: map needs FIRECRAWL_API_KEY. Keyless Firecrawl supports scrape and JSON extract only.")
     body = {"url": a.url, "limit": a.limit}
     if a.search:
         body["search"] = a.search
@@ -677,6 +751,155 @@ def cmd_status(a) -> None:
           f"claims {len(read_jsonl(run / 'claims.jsonl'))}  searches {len(list((run / 'search').glob('*.json')))}")
 
 
+_BRIEF_URL_RE = re.compile(r"""https?://[^\s<>"'`)\]\}]+""")
+_URL_TRAIL = ".,;:!?\"'`"
+
+
+def clean_cited_url(u: str) -> str:
+    """Strip trailing quotes and punctuation that a brief URL match may keep."""
+    return u.strip().rstrip(_URL_TRAIL)
+
+
+def fetched_page_ids(run: Path) -> set[str]:
+    """Source ids that have a fetched markdown page or JSON extract."""
+    pages = run / "pages"
+    return {p.stem for p in pages.glob("*.md")} | {p.stem for p in pages.glob("*.json")}
+
+
+def cmd_verify(a) -> None:
+    """Fail closed on mixed IDs, spend drift, quote mismatches, and broken hand-offs."""
+    run = run_dir(a.run)
+    errors: list[str] = []
+    warns: list[str] = []
+    sources = read_jsonl(run / "sources.jsonl")
+    src_ids = []
+    for s in sources:
+        u = s.get("url", "")
+        expect = url_id(u) if u else ""
+        if s.get("id") != expect:
+            errors.append(f"source id drift: {s.get('id')} != {expect} for {u[:80]}")
+        src_ids.append(s.get("id"))
+    if len(src_ids) != len(set(src_ids)):
+        errors.append("duplicate source ids in sources.jsonl")
+    cand = run / "candidates.txt"
+    if sources and not cand.is_file():
+        errors.append("candidates.txt missing while sources.jsonl is non-empty")
+    elif cand.is_file():
+        lines = [ln for ln in cand.read_text().splitlines() if ln.strip()]
+        if len(lines) != len(sources):
+            errors.append(f"candidates.txt has {len(lines)} rows, sources.jsonl has {len(sources)}")
+        cand_ids = []
+        for ln in lines:
+            parts = ln.split("\t")
+            if len(parts) < 2 or parts[0] != url_id(parts[1]):
+                errors.append("candidates.txt row does not match url_id")
+                break
+            cand_ids.append(parts[0])
+        else:
+            if set(cand_ids) != set(src_ids):
+                errors.append("candidates.txt source ids do not match sources.jsonl")
+    pages = list((run / "pages").glob("*.md"))
+    json_pages = list((run / "pages").glob("*.json"))
+    fetched_ids = fetched_page_ids(run)
+    for p in pages:
+        text = p.read_text(errors="ignore")
+        m = re.search(r"^url:\s+(\S+)", text, re.M)
+        if not m:
+            errors.append(f"page {p.name} has no url frontmatter")
+            continue
+        if p.stem != url_id(m.group(1)):
+            errors.append(f"page {p.name} filename does not match url_id")
+    for p in json_pages:
+        try:
+            data = json.loads(p.read_text())
+        except json.JSONDecodeError:
+            errors.append(f"page {p.name} is not valid JSON")
+            continue
+        u = data.get("url") or ""
+        if not u:
+            errors.append(f"page {p.name} has no url")
+            continue
+        if p.stem != url_id(u):
+            errors.append(f"page {p.name} filename does not match url_id")
+    claims = read_jsonl(run / "claims.jsonl")
+    checks = {r["id"]: r for r in read_jsonl(run / "check.jsonl")}
+    brief = run / "brief.md"
+    if claims and not checks:
+        msg = "claims.jsonl present but check.jsonl missing: run `tri check`"
+        (errors if brief.is_file() else warns).append(msg)
+    if checks and len(checks) != len(claims):
+        errors.append(f"check.jsonl has {len(checks)} rows, claims.jsonl has {len(claims)}")
+    for c in claims:
+        for s in c.get("sources", []):
+            u = s.get("url", "")
+            if s.get("via") == "social" or not u:
+                continue
+            page_p = run / "pages" / f"{url_id(u)}.md"
+            if not page_p.exists():
+                errors.append(f"claim {c.get('id')} cites unfetched {u[:80]}")
+                continue
+            st, _ = quote_status(s.get("quote", ""), page_p.read_text(errors="ignore"))
+            row = checks.get(c.get("id"))
+            if row:
+                recorded = next((q.get("status") for q in row.get("quotes", []) if q.get("url") == u), None)
+                if recorded and recorded != st:
+                    errors.append(f"claim {c.get('id')} quote status drifted: check={recorded} now={st}")
+    spend_rows = read_jsonl(run / "spend.jsonl")
+    total = 0.0
+    for s in spend_rows:
+        try:
+            total += float(s["usd"])
+        except (KeyError, TypeError, ValueError):
+            errors.append("spend.jsonl has a non-numeric usd value")
+            break
+    verdict_ids = set()
+    for f in (run / "verdicts").glob("*.jsonl"):
+        for v in read_jsonl(f):
+            verdict_ids.add(v.get("id"))
+            if claims and v.get("id") not in {c.get("id") for c in claims}:
+                errors.append(f"verdict {v.get('id')} has no matching claim")
+    if brief.is_file():
+        body = brief.read_text(errors="ignore")
+        if "**Answer:**" not in body:
+            errors.append("brief.md is missing the Answer line")
+        if "## Sources" not in body:
+            errors.append("brief.md is missing the Sources section")
+        if "confidence:" not in body:
+            errors.append("brief.md is missing confidence labels")
+        cited = {clean_cited_url(u) for u in _BRIEF_URL_RE.findall(body)}
+        missing = [u for u in cited if url_id(u) not in fetched_ids]
+        if missing:
+            errors.append(f"brief cites {len(missing)} URL(s) that were not fetched")
+    for p in (run / "search").glob("*.json"):
+        try:
+            spec = json.loads(p.read_text()).get("spec") or {}
+        except json.JSONDecodeError:
+            errors.append(f"search/{p.name} is not valid JSON")
+            continue
+        if spec.get("id") and spec.get("id") != p.stem:
+            errors.append(f"search/{p.name} id {spec.get('id')} does not match filename")
+    social_files = list((run / "social").glob("*"))
+    if social_files:
+        blob = "\n".join(p.read_text(errors="ignore") for p in social_files if p.is_file() and p.suffix in {".md", ".txt", ""})
+        if "Sources: none" in blob or "No candidates survived" in blob:
+            warns.append("social output says the run produced no sources")
+            if brief.is_file():
+                body = brief.read_text(errors="ignore")
+                if not re.search(r"Partial:.*(?:last30days|social)", body, re.I):
+                    errors.append("last30days failed or returned no sources; brief is missing a Partial: note")
+        elif "## Partial Coverage" in blob or "Some sources failed:" in blob:
+            warns.append("social coverage is partial; name the failed sources in the brief")
+    print(f"verify sources {len(sources)}  pages {len(pages) + len(json_pages)}  claims {len(claims)}  "
+          f"checks {len(checks)}  verdicts {len(verdict_ids)}  spend ${total:.3f}")
+    for w in warns:
+        print("WARN " + w)
+    for e in errors:
+        print("FAIL " + e)
+    if errors:
+        sys.exit(f"VERIFY FAIL  {len(errors)} error(s), {len(warns)} warning(s)")
+    print(f"VERIFY OK  {len(warns)} warning(s)")
+
+
 def main() -> None:
     load_env()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -705,6 +928,7 @@ def main() -> None:
     s = sub.add_parser("quote"); s.add_argument("run"); s.add_argument("source", help="source id or URL")
     s.add_argument("phrase"); s.add_argument("-n", type=int, default=3); s.set_defaults(f=cmd_quote)
     s = sub.add_parser("status"); s.add_argument("run"); s.set_defaults(f=cmd_status)
+    s = sub.add_parser("verify"); s.add_argument("run"); s.set_defaults(f=cmd_verify)
     a = ap.parse_args()
     a.f(a)
 

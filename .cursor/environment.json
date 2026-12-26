@@ -1,0 +1,5 @@
+{
+  "platform": "ubuntu",
+  "install": "repo=\"\"\nfor d in \"$PWD\" \"$PWD\"/* /agent/repos/*; do\n  if [ -f \"$d/skills/triangulate/scripts/tri.py\" ]; then repo=\"$d\"; break; fi\ndone\n[ -n \"$repo\" ] || { echo \"triangulate repo not found from $PWD\"; exit 1; }\ncd \"$repo\" || exit $?\npython3 -c \"import sys; raise SystemExit(0 if sys.version_info >= (3, 12) else 'python3 must be 3.12+ for last30days')\"\npython3 -c \"import ast, pathlib; ast.parse(pathlib.Path('skills/triangulate/scripts/tri.py').read_text())\"\npython3 skills/triangulate/scripts/tri.py doctor",
+  "start": ""
+}

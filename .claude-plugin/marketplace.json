@@ -1,7 +1,7 @@
 {
   "name": "triangulate",
   "owner": { "name": "triangulate" },
-  "metadata": { "description": "Fast, self-checking web research for Claude Code." },
+  "metadata": { "description": "Fast, self-checking web research for Grok Build." },
   "plugins": [
     {
       "name": "triangulate",
