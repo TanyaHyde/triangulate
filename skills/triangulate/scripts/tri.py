@@ -718,6 +718,21 @@ def cmd_status(a) -> None:
           f"claims {len(read_jsonl(run / 'claims.jsonl'))}  searches {len(list((run / 'search').glob('*.json')))}")
 
 
+_BRIEF_URL_RE = re.compile(r"""https?://[^\s<>"'`)\]\}]+""")
+_URL_TRAIL = ".,;:!?\"'`"
+
+
+def clean_cited_url(u: str) -> str:
+    """Strip trailing quotes and punctuation that a brief URL match may keep."""
+    return u.strip().rstrip(_URL_TRAIL)
+
+
+def fetched_page_ids(run: Path) -> set[str]:
+    """Source ids that have a fetched markdown page or JSON extract."""
+    pages = run / "pages"
+    return {p.stem for p in pages.glob("*.md")} | {p.stem for p in pages.glob("*.json")}
+
+
 def cmd_verify(a) -> None:
     """Fail closed on mixed IDs, spend drift, quote mismatches, and broken hand-offs."""
     run = run_dir(a.run)
@@ -734,16 +749,25 @@ def cmd_verify(a) -> None:
     if len(src_ids) != len(set(src_ids)):
         errors.append("duplicate source ids in sources.jsonl")
     cand = run / "candidates.txt"
-    if cand.is_file():
+    if sources and not cand.is_file():
+        errors.append("candidates.txt missing while sources.jsonl is non-empty")
+    elif cand.is_file():
         lines = [ln for ln in cand.read_text().splitlines() if ln.strip()]
         if len(lines) != len(sources):
             errors.append(f"candidates.txt has {len(lines)} rows, sources.jsonl has {len(sources)}")
+        cand_ids = []
         for ln in lines:
             parts = ln.split("\t")
             if len(parts) < 2 or parts[0] != url_id(parts[1]):
                 errors.append("candidates.txt row does not match url_id")
                 break
+            cand_ids.append(parts[0])
+        else:
+            if set(cand_ids) != set(src_ids):
+                errors.append("candidates.txt source ids do not match sources.jsonl")
     pages = list((run / "pages").glob("*.md"))
+    json_pages = list((run / "pages").glob("*.json"))
+    fetched_ids = fetched_page_ids(run)
     for p in pages:
         text = p.read_text(errors="ignore")
         m = re.search(r"^url:\s+(\S+)", text, re.M)
@@ -751,6 +775,18 @@ def cmd_verify(a) -> None:
             errors.append(f"page {p.name} has no url frontmatter")
             continue
         if p.stem != url_id(m.group(1)):
+            errors.append(f"page {p.name} filename does not match url_id")
+    for p in json_pages:
+        try:
+            data = json.loads(p.read_text())
+        except json.JSONDecodeError:
+            errors.append(f"page {p.name} is not valid JSON")
+            continue
+        u = data.get("url") or ""
+        if not u:
+            errors.append(f"page {p.name} has no url")
+            continue
+        if p.stem != url_id(u):
             errors.append(f"page {p.name} filename does not match url_id")
     claims = read_jsonl(run / "claims.jsonl")
     checks = {r["id"]: r for r in read_jsonl(run / "check.jsonl")}
@@ -797,14 +833,10 @@ def cmd_verify(a) -> None:
             errors.append("brief.md is missing the Sources section")
         if "confidence:" not in body:
             errors.append("brief.md is missing confidence labels")
-        cited = set(re.findall(r"https?://[^\s)>\]]+", body))
-        known = {norm_url(s.get("url", "")) for s in sources} | {
-            norm_url(re.search(r"^url:\s+(\S+)", p.read_text(errors="ignore"), re.M).group(1))
-            for p in pages if re.search(r"^url:\s+(\S+)", p.read_text(errors="ignore"), re.M)
-        }
-        missing = [u for u in cited if norm_url(u.rstrip(".,;")) not in known and url_id(u.rstrip(".,;")) not in {p.stem for p in pages}]
+        cited = {clean_cited_url(u) for u in _BRIEF_URL_RE.findall(body)}
+        missing = [u for u in cited if url_id(u) not in fetched_ids]
         if missing:
-            errors.append(f"brief cites {len(missing)} URL(s) not in sources or pages")
+            errors.append(f"brief cites {len(missing)} URL(s) that were not fetched")
     for p in (run / "search").glob("*.json"):
         try:
             spec = json.loads(p.read_text()).get("spec") or {}
@@ -820,7 +852,7 @@ def cmd_verify(a) -> None:
             errors.append("social output says the run produced no sources")
         elif "## Partial Coverage" in blob or "Some sources failed:" in blob:
             warns.append("social coverage is partial; name the failed sources in the brief")
-    print(f"verify sources {len(sources)}  pages {len(pages)}  claims {len(claims)}  "
+    print(f"verify sources {len(sources)}  pages {len(pages) + len(json_pages)}  claims {len(claims)}  "
           f"checks {len(checks)}  verdicts {len(verdict_ids)}  spend ${total:.3f}")
     for w in warns:
         print("WARN " + w)

@@ -175,8 +175,9 @@ using the claim format in `references/analyst.md`. Open gaps go in the brief.
 3. Read `<run>/verdicts/*.jsonl`. Refuted claims leave the brief or appear under "Disputed". You rule on any
    conflict between a verifier and an analyst; say why in one line.
 4. After the brief is written, read `references/verify.md` and run `tri verify <run>`. It fails closed on
-   source-id drift, quote-status drift, spend math, unfetched citations, and brief URLs that are not in
-   the run folder. If verify fails, fix the run folder. Do not raise confidence to cover a failed check.
+   source-id drift, quote-status drift, spend math, unfetched citations, a missing or drifted
+   `candidates.txt`, and brief URLs that are not fetched pages (`pages/*.md` or `pages/*.json`). If
+   verify fails, fix the run folder. Do not raise confidence to cover a failed check.
 
 ### 5. Write the brief
 Write `<run>/brief.md` with the Write tool and show it to the user. Run `tri status <run>` for the footer,

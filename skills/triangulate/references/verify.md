@@ -22,15 +22,16 @@ If the official page and a secondary page disagree, keep both, prefer the offici
 2. Verifiers try to refute every key claim, every flagged claim, and every number.
 3. `tri verify <run>` fails closed when:
    - a source id is not `url_id(url)`
-   - `candidates.txt` drifts from `sources.jsonl`
-   - a page filename does not match its frontmatter URL
+   - `sources.jsonl` is non-empty and `candidates.txt` is missing
+   - `candidates.txt` drifts from `sources.jsonl` (row count, `url_id`, or the set of source ids)
+   - a page filename does not match its frontmatter URL (`pages/*.md`) or JSON `url` (`pages/*.json`)
    - a claim cites a page that was never fetched
    - a quote status in `check.jsonl` no longer matches the page
    - spend rows are not numeric
    - a search file's id does not match its filename
    - a verdict id has no claim
    - the brief is missing **Answer:**, confidence labels, or `## Sources`
-   - the brief cites a URL that is not in the run folder
+   - the brief cites a URL whose page was not fetched (`pages/*.md` or `pages/*.json`)
    - last30days wrote `Sources: none` or `No candidates survived`
 
 Warnings, not failures: missing `check.jsonl` before the brief exists; partial social coverage,
