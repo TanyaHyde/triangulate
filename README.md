@@ -59,8 +59,9 @@ to verification.
 
 ## Install
 
-**1. The repo.** Clone it and open it in Grok Build. The skill is `skills/triangulate/SKILL.md`.
-`AGENTS.md` tells the agent to load it. A discovery symlink is at `.cursor/skills/triangulate`.
+**1. The repo.** Clone it and open it in Grok Build. Grok Build loads `AGENTS.md` at session start.
+The skill source is `skills/triangulate/SKILL.md`. Discovery links are at `.agents/skills/triangulate`,
+`.cursor/skills/triangulate`, and `.grok/skills/triangulate`.
 
 ```bash
 git clone https://github.com/TanyaHyde/triangulate.git

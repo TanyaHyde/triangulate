@@ -1,6 +1,7 @@
 ---
 name: triangulate
 description: Fast, verified web research for Grok Build. Three engines with separate jobs (Parallel for broad web search and deep research, last30days for what people say on Reddit/X/YouTube/HN right now, Firecrawl for primary sources and hard pages), then subagents that find gaps, run a targeted second sweep, and fact-check every key claim against the source page. Ends in a short cited brief with confidence labels. Use for "research X", "is it true that...", "compare X vs Y", "what's the current state of...", market or competitor questions, or any answer that needs receipts. Three modes: quick (~5 min), standard (~15 min, default), deep (~35 min).
+when-to-use: research, fact-check, compare, current state, market, competitor, triangulate
 argument-hint: "<question> [quick|standard|deep]"
 ---
 
@@ -16,8 +17,12 @@ CreateAgent, GetAgentStatus. Do not use Claude Code tools (`Agent`, `Bash` `run_
 
 The repo root is the workspace. Resolve it once with `pwd` if needed, then write absolute paths.
 
-- `SKILL` = `<repo>/skills/triangulate`
-- `tri` = `python3 <repo>/skills/triangulate/scripts/tri.py`
+The skill folder is the directory that contains this `SKILL.md`. Grok Build may load it from
+`.agents/skills/triangulate`, `.cursor/skills/triangulate`, or `.grok/skills/triangulate`. Those
+paths resolve to `skills/triangulate`.
+
+- `SKILL` = the loaded skill folder, or `<repo>/skills/triangulate`
+- `tri` = `python3 <SKILL>/scripts/tri.py`
 - `<run>` = the run folder that `tri init` prints
 
 Write `tri` and `<run>` out as full absolute paths in every Shell command and every subagent prompt.
