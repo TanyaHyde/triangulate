@@ -130,7 +130,7 @@ Ask follow-up questions in the same session and the agent answers from the run f
 
 ## The script
 
-`skills/triangulate/scripts/tri.py` is the tool layer. Standard-library Python 3.9+, no installs. Every
+`skills/triangulate/scripts/tri.py` is the tool layer. Standard-library Python 3.12+, no installs. Every
 command saves raw output to the run folder and prints a short summary, so the agent's context stays small.
 
 | Command | Does |

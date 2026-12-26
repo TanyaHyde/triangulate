@@ -28,7 +28,7 @@ paths resolve to `skills/triangulate`.
 Write `tri` and `<run>` out as full absolute paths in every Shell command and every subagent prompt.
 Shell variables do not carry over between commands.
 
-Keys come from the environment or `~/.config/triangulate/.env`. Never print or paste them.
+Keys come from the environment, `TRIANGULATE_ENV_FILE`, or `~/.config/triangulate/.env`. Never print or paste them.
 If `PARALLEL_API_KEY` is missing, stop and ask the user to set it locally with
 `python3 <SKILL>/scripts/setup-keys.py`, or as a Cloud Agents Runtime Secret. Do not invent a key.
 
@@ -85,9 +85,9 @@ remaining gap rounds and go straight to Verify. A brief on time beats a perfect 
 ### 2. First sweep (everything at once)
 Start the slow things first, in the background, then run the fast things.
 
-Background work in Grok Build: start a tmux session, or run Shell with `block_until_ms: 0`.
-Use a descriptive session name such as `triangulate-social`. Do not block the first sweep on last30days
-or on a Parallel task.
+Background work: start a tmux session. On Cloud Agents, Shell can also return immediately with
+`block_until_ms: 0`. Use a descriptive session name such as `triangulate-social`. Do not block the
+first sweep on last30days or on a Parallel task.
 
 1. **Task** (standard/deep): `tri task <run> "<full question + what a good answer contains>" --processor core|pro`. Returns at once.
 2. **Social** (if `tri l30` finds a script): write a query plan and pass it on stdin. Without `--plan`,
@@ -145,10 +145,10 @@ Wait for the social run to finish (or 3 minutes, whichever comes first). Skim it
 off-topic clusters (a name clash, an unrelated subreddit) in the analyst prompt so they ignore them. Split the sub-questions across
 analysts (standard: 2; deep: up to 4).
 
-Launch them in one turn with Grok Build `CreateAgent`:
-- `subagent_type`: `generalPurpose`
+Launch them in one turn. On Cloud Agents use `CreateAgent`:
+- `subagent_type`: `generalPurpose` (Terminal UI default child type is `general-purpose`)
 - omit `wait` so they run in parallel on this VM
-- `machine`: `{ "type": "same_vm" }`
+- `machine`: `{ "type": "same_vm" }`, or omit `machine` to stay on this VM. Do not pass the bare string `same_vm`.
 - `name`: `Analyst A1`, `Analyst A2`, ...
 
 Prompt each with only:
@@ -223,5 +223,5 @@ Keep a blank line before the final `---`. A `---` directly under a text line ren
 - No claim without a fetched source. No quote that failed `check`.
 - State every cap or skip ("capped at 20 pages", "no Firecrawl key: X pages unreadable").
 - Scale to the question. A single-fact check is quick mode, not deep.
-- Keys stay in the environment or `~/.config/triangulate/.env`. Never print or paste them.
+- Keys stay in the environment, `TRIANGULATE_ENV_FILE`, or `~/.config/triangulate/.env`. Never print or paste them.
 - Follow-up questions in the same session: answer from the run folder before searching again.

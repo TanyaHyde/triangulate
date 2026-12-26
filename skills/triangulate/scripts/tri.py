@@ -61,11 +61,19 @@ SOCIAL_DOMAINS = ("x.com", "twitter.com", "instagram.com", "tiktok.com", "facebo
 # ---------- setup ----------
 
 def load_env() -> None:
-    """Fill missing keys from ~/.config/triangulate/.env, then ./.env (only our keys)."""
+    """Fill missing keys from TRIANGULATE_ENV_FILE, ~/.config/triangulate/.env, then ./.env."""
     wanted = ("PARALLEL_API_KEY", "FIRECRAWL_API_KEY")
-    for path in (Path.home() / ".config/triangulate/.env", Path.cwd() / ".env"):
-        if not path.is_file():
+    paths: list[Path] = []
+    override = os.environ.get("TRIANGULATE_ENV_FILE", "").strip()
+    if override:
+        paths.append(Path(override).expanduser())
+    paths.extend((Path.home() / ".config/triangulate/.env", Path.cwd() / ".env"))
+    seen: set[str] = set()
+    for path in paths:
+        keyp = str(path)
+        if keyp in seen or not path.is_file():
             continue
+        seen.add(keyp)
         for line in path.read_text(errors="ignore").splitlines():
             m = re.match(r"\s*(?:export\s+)?([A-Z_]+)\s*=\s*(.*)\s*$", line)
             if m and m.group(1) in wanted and not os.environ.get(m.group(1)):
@@ -252,7 +260,9 @@ def find_l30() -> str | None:
 
 def cmd_doctor(a) -> None:
     ok = True
-    print(f"python   {sys.version.split()[0]}  {'ok' if sys.version_info >= (3, 9) else 'NEED 3.9+'}")
+    py_ok = sys.version_info >= (3, 12)
+    print(f"python   {sys.version.split()[0]}  {'ok' if py_ok else 'NEED 3.12+'}")
+    ok = ok and py_ok
     for name, where in (("PARALLEL_API_KEY", "https://platform.parallel.ai"),
                         ("FIRECRAWL_API_KEY", "https://www.firecrawl.dev/app/api-keys")):
         if os.environ.get(name):

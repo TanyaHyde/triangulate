@@ -57,8 +57,13 @@ def write_env(path: Path, values: dict[str, str]) -> None:
         f"FIRECRAWL_API_KEY={values.get('FIRECRAWL_API_KEY', '')}",
         "",
     ]
-    path.write_text("\n".join(lines))
-    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+    data = "\n".join(lines).encode()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, data)
+    finally:
+        os.close(fd)
 
 
 def status_line(name: str, present: bool, required: bool) -> str:

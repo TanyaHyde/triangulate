@@ -23,7 +23,7 @@ If the user asks to research, fact-check, compare, or "what's the current state 
 
 ## Keys
 
-Keys come from the environment or `~/.config/triangulate/.env`. Never print, paste, or commit keys. Never commit `research/` run folders.
+Keys come from the environment, `TRIANGULATE_ENV_FILE`, or `~/.config/triangulate/.env`. Never print, paste, or commit keys. Never commit `research/` run folders.
 Local setup: `python3 skills/triangulate/scripts/setup-keys.py`. Cloud agents: Cloud Agents dashboard Runtime Secrets, then a new run.
 
 ## Cursor Cloud specific instructions
