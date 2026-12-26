@@ -11,7 +11,7 @@ Commands
   pulse <run> "<question>"       quick cited answer (Parallel Responses, low effort)
   task <run> "<question>"        start a Parallel deep-research Task (background)
   task-wait <run>                wait for open Tasks, save results and citations
-  fetch <run> [urls...]          full page text: Parallel Extract, Firecrawl fallback
+  fetch <run> [urls...]          full page text: Parallel Extract, Firecrawl fallback (hard domains reverse that order)
   map <url> [--search term]      list pages on a site (Firecrawl)
   extract-json <run> <url> --prompt "..."   structured fields from one page (Firecrawl)
   claims <run>                   merge claims/*.jsonl into claims.jsonl
@@ -273,7 +273,7 @@ def cmd_doctor(a) -> None:
             ok = ok and "results" in r
         r = fc("/v2/scrape", {"url": "https://example.com", "formats": ["markdown"]})
         print("firecrawl live     " + ("ok" if r.get("success") else "FAIL " + r.get("_error", str(r))[:200]))
-        ok = ok and bool(r.get("success"))
+        # Firecrawl is optional: report live status, but do not flip overall readiness.
         if os.environ.get("FIRECRAWL_API_KEY"):
             mapped = fc("/v2/map", {"url": "https://example.com", "limit": 1})
             print("firecrawl map      " + ("ok" if mapped.get("success") else "FAIL " + mapped.get("_error", str(mapped))[:200]))
@@ -467,11 +467,30 @@ def fetch_urls(run: Path, urls: list[str], objective: str = "", social: bool = F
     retry: list[str] = []
     have_fc = True  # scrape works keyless; a key raises limits and unlocks map
     have_par = bool(os.environ.get("PARALLEL_API_KEY"))
-    easy = [u for u in todo if not (have_fc and domain(u) in HARD_DOMAINS)]
-    retry += [u for u in todo if u not in easy]
+    hard = [u for u in todo if domain(u) in HARD_DOMAINS]
+    easy = [u for u in todo if domain(u) not in HARD_DOMAINS]
+    hard_failed: list[str] = []
+    if hard and have_fc:
+        with cf.ThreadPoolExecutor(max_workers=5) as ex:
+            for u, r in ex.map(_firecrawl_page, hard):
+                d = r.get("data") or {}
+                text = d.get("markdown") or ""
+                credits = (d.get("metadata") or {}).get("creditsUsed", 1)
+                if r.get("success"):
+                    spend(run, "firecrawl:scrape", COST["firecrawl:credit"] * credits, u)
+                if r.get("success") and len(text) >= 200:
+                    meta = d.get("metadata") or {}
+                    s = src.get(url_id(u), {})
+                    _save_page(run, u, meta.get("title", s.get("title", "")), s.get("date") or meta.get("publishedTime"), text, "firecrawl")
+                    results.append((u, "firecrawl", len(text)))
+                else:
+                    hard_failed.append(u)
+    else:
+        hard_failed = list(hard)
+    extract = easy + hard_failed
     if have_par:
-        for i in range(0, len(easy), 10):
-            batch = easy[i:i + 10]
+        for i in range(0, len(extract), 10):
+            batch = extract[i:i + 10]
             body = {"urls": batch, "advanced_settings": {"full_content": {"max_chars_per_result": 60000}}}
             if objective:
                 body["objective"] = objective
@@ -490,10 +509,13 @@ def fetch_urls(run: Path, urls: list[str], objective: str = "", social: bool = F
                     got.add(u)
             retry += [u for u in batch if u not in got]
     else:
-        retry += easy
-    if retry and have_fc:
+        retry += extract
+    # Hard domains already tried Firecrawl; only easy URLs get a Firecrawl retry.
+    fc_retry = [u for u in retry if domain(u) not in HARD_DOMAINS]
+    hard_still = [u for u in retry if domain(u) in HARD_DOMAINS]
+    if fc_retry and have_fc:
         with cf.ThreadPoolExecutor(max_workers=5) as ex:
-            for u, r in ex.map(_firecrawl_page, retry):
+            for u, r in ex.map(_firecrawl_page, fc_retry):
                 d = r.get("data") or {}
                 text = d.get("markdown") or ""
                 credits = (d.get("metadata") or {}).get("creditsUsed", 1)
@@ -506,8 +528,9 @@ def fetch_urls(run: Path, urls: list[str], objective: str = "", social: bool = F
                     results.append((u, "firecrawl", len(text)))
                 else:
                     results.append((u, "FAILED " + (r.get("_error") or r.get("error") or "thin page")[:80], 0))
-    elif retry:
-        results += [(u, "FAILED (Firecrawl fallback unavailable)", 0) for u in retry]
+    elif fc_retry:
+        results += [(u, "FAILED (Firecrawl fallback unavailable)", 0) for u in fc_retry]
+    results += [(u, "FAILED (Firecrawl then Parallel)", 0) for u in hard_still]
     add_sources(run, [{"url": u, "found_by": ["fetch"]} for u, via, n in results if n])
     return results
 
@@ -849,7 +872,11 @@ def cmd_verify(a) -> None:
     if social_files:
         blob = "\n".join(p.read_text(errors="ignore") for p in social_files if p.is_file() and p.suffix in {".md", ".txt", ""})
         if "Sources: none" in blob or "No candidates survived" in blob:
-            errors.append("social output says the run produced no sources")
+            warns.append("social output says the run produced no sources")
+            if brief.is_file():
+                body = brief.read_text(errors="ignore")
+                if not re.search(r"Partial:.*(?:last30days|social)", body, re.I):
+                    errors.append("last30days failed or returned no sources; brief is missing a Partial: note")
         elif "## Partial Coverage" in blob or "Some sources failed:" in blob:
             warns.append("social coverage is partial; name the failed sources in the brief")
     print(f"verify sources {len(sources)}  pages {len(pages) + len(json_pages)}  claims {len(claims)}  "

@@ -32,10 +32,12 @@ If the official page and a secondary page disagree, keep both, prefer the offici
    - a verdict id has no claim
    - the brief is missing **Answer:**, confidence labels, or `## Sources`
    - the brief cites a URL whose page was not fetched (`pages/*.md` or `pages/*.json`)
-   - last30days wrote `Sources: none` or `No candidates survived`
+   - last30days wrote `Sources: none` or `No candidates survived` and the brief has no `Partial:`
+     note that names last30days or the social layer
 
-Warnings, not failures: missing `check.jsonl` before the brief exists; partial social coverage,
-including last30days lines that say `Some sources failed:`.
+Warnings, not failures: missing `check.jsonl` before the brief exists; empty or failed last30days
+output when the brief already has that `Partial:` note; partial social coverage, including
+last30days lines that say `Some sources failed:`.
 
 ## GOOD and DONE
 

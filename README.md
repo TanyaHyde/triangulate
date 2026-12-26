@@ -143,7 +143,7 @@ command saves raw output to the run folder and prints a short summary, so the ag
 | `pulse <run> "<q>"` | 10-second cited orientation (Parallel Responses, low effort) |
 | `task <run> "<q>" --processor core` | Starts a Parallel deep-research task in the background |
 | `task-wait <run>` | Collects finished tasks and their citations |
-| `fetch <run> --ids a,b` | Full page text: Parallel Extract first, Firecrawl when a page comes back thin |
+| `fetch <run> --ids a,b` | Full page text: Parallel Extract first, Firecrawl when a page comes back thin. Hard domains (LinkedIn, Medium) try Firecrawl first, then Parallel Extract |
 | `map <site> --search term` | Lists pages on a site (Firecrawl) |
 | `extract-json <run> <url> --prompt` | Pulls exact fields from one page (Firecrawl) |
 | `check <run>` | Merges claims, checks every quote against its page, counts independent sites |
