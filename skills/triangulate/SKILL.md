@@ -31,7 +31,8 @@ Shell variables do not carry over between commands.
 Keys come from the environment or `~/.config/triangulate/.env`. Never print or paste them.
 If `PARALLEL_API_KEY` is missing, stop and ask the user to set it. Do not invent a key.
 
-Run `tri doctor`. Parallel is required. Firecrawl and last30days are optional: if one is missing,
+Run `tri doctor`. Parallel is required. Firecrawl scrape and JSON extract work without a key;
+`tri map` needs `FIRECRAWL_API_KEY`. last30days is optional. If an optional tool or map is missing,
 skip its steps and mark the brief **Partial: no <tool>**. Never stop the run for an optional tool.
 
 `tri l30` prints the last30days script path when it is installed (Grok Build plugin cache, `~/.cursor`,
@@ -129,7 +130,8 @@ or on a Parallel task.
    - `search` prints the top hits from that plan only; `<run>/candidates.txt` holds every URL found so far.
 4. **Fetch**: pick the best candidates (several hits, primary sources, recent, different sites) and run
    `tri fetch <run> --ids id1,id2,id3` (comma- or space-separated). Stay inside the page budget. For a vendor or official site with no
-   good hit, `tri map <site> --search "<topic>"` finds the right page; for exact fields,
+   good hit, `tri map <site> --search "<topic>"` finds the right page when `FIRECRAWL_API_KEY` is set;
+   without that key, fetch the official homepage and follow its links. For exact fields,
    `tri extract-json <run> <url> --prompt "<fields>"`.
 5. `tri task-wait <run> --timeout 120`. If it says NOT DONE, move on: do not block on it. Tasks often take
    5–10 minutes. Collect it again right before Verify (`tri task-wait <run> --timeout 300`). If it arrives
@@ -171,9 +173,13 @@ using the claim format in `references/analyst.md`. Open gaps go in the brief.
    Give each a list of claim ids: every `key` claim, every flagged claim, every number. deep mode splits them over 2 verifiers.
 3. Read `<run>/verdicts/*.jsonl`. Refuted claims leave the brief or appear under "Disputed". You rule on any
    conflict between a verifier and an analyst; say why in one line.
+4. After the brief is written, read `references/verify.md` and run `tri verify <run>`. It fails closed on
+   source-id drift, quote-status drift, spend math, unfetched citations, and brief URLs that are not in
+   the run folder. If verify fails, fix the run folder. Do not raise confidence to cover a failed check.
 
 ### 5. Write the brief
-Write `<run>/brief.md` with the Write tool and show it to the user. Run `tri status <run>` for the footer.
+Write `<run>/brief.md` with the Write tool and show it to the user. Run `tri status <run>` for the footer,
+then `tri verify <run>`.
 
 ```markdown
 # <Question>

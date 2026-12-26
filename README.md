@@ -75,7 +75,8 @@ mkdir -p ~/.config/triangulate
 cp triangulate/.env.example ~/.config/triangulate/.env   # then add your keys
 ```
 - `PARALLEL_API_KEY` (required): [platform.parallel.ai](https://platform.parallel.ai)
-- `FIRECRAWL_API_KEY` (recommended): [firecrawl.dev](https://www.firecrawl.dev/app/api-keys)
+- `FIRECRAWL_API_KEY` (recommended): [firecrawl.dev](https://www.firecrawl.dev/app/api-keys).
+  Scrape and JSON extract also work without a key. `map` needs the key.
 
 Keys exported in the environment work too. In a Grok Build cloud agent, set them as environment secrets.
 Never paste a key into chat.
@@ -138,6 +139,7 @@ command saves raw output to the run folder and prints a short summary, so the ag
 | `check <run>` | Merges claims, checks every quote against its page, counts independent sites |
 | `quote <run> <id> "<phrase>"` | Prints the page's exact sentences for a phrase, ready to paste as a quote |
 | `status <run>` | Elapsed time, estimated spend, counts |
+| `verify <run>` | Fail closed on id drift, quote-status drift, spend math, and broken hand-offs |
 
 Social-network URLs (X, Instagram, TikTok, Facebook, Threads) are skipped by `fetch` by default:
 Firecrawl bills about 30 credits per page there, and last30days already covers social. Use `--social` to force it.

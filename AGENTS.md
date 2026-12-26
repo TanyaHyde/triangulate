@@ -17,7 +17,8 @@ If the user asks to research, fact-check, compare, or "what's the current state 
 
 - Parse check: `python3 -c "import ast, pathlib; ast.parse(pathlib.Path('skills/triangulate/scripts/tri.py').read_text())"`
 - Doctor: `python3 skills/triangulate/scripts/tri.py doctor`
-- Live doctor, only when `PARALLEL_API_KEY` is set: `python3 skills/triangulate/scripts/tri.py doctor --live`
+- Live doctor: `python3 skills/triangulate/scripts/tri.py doctor --live` (Parallel needs `PARALLEL_API_KEY`; Firecrawl scrape can run keyless)
+- After a run: `python3 skills/triangulate/scripts/tri.py verify <run>` (see `skills/triangulate/references/verify.md`)
 - Every `tri.py` command writes raw output into the run folder and prints a short summary. Keep printed output small.
 
 ## Keys
