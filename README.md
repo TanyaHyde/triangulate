@@ -1,6 +1,6 @@
 # triangulate
 
-Fast web research for Claude Code that checks its own work.
+Fast web research for Grok Build that checks its own work.
 
 Most research agents search once, summarize what they find, and cite pages that may not say what the
 summary claims. triangulate does three things differently:
@@ -13,6 +13,9 @@ summary claims. triangulate does three things differently:
 
 You get a short brief: the answer first, findings with confidence labels, where sources disagree, what
 people are saying, open gaps, and numbered sources. Runs take 5 to 35 minutes, not hours.
+
+This clone is the Grok Build host. Claude Code slash commands, the Claude Agent tool, and `~/.claude`
+install paths are not the runtime.
 
 ## The three engines
 
@@ -28,12 +31,12 @@ brief says what was skipped.
 ## How a run works
 
 1. **Scope.** The question becomes 2 to 6 sub-questions.
-2. **First sweep.** A deep-research task starts in the background, last30days runs in the background, and
-   several Parallel searches run at once (different wording, a date filter, and one search for critics).
-   The best pages are fetched in full.
-3. **Analyze and fill gaps.** Analyst subagents (in parallel, one per group of sub-questions) turn pages
-   into claims with exact quotes, list the gaps, and search again only for those gaps. They stop when a
-   round finds little new.
+2. **First sweep.** A deep-research task starts in the background, last30days runs in the background with
+   a host-written `--plan`, and several Parallel searches run at once (different wording, a date filter,
+   and one search for critics). The best pages are fetched in full.
+3. **Analyze and fill gaps.** Analyst subagents (Grok Build `CreateAgent`, in parallel, one per group of
+   sub-questions) turn pages into claims with exact quotes, list the gaps, and search again only for
+   those gaps. They stop when a round finds little new.
 4. **Verify.** A script checks every quote and counts independent sites. Verifier subagents check numbers,
    trace claims back to their origin (three articles copying one press release count as one source), and
    search for contradicting evidence.
@@ -50,22 +53,20 @@ brief says what was skipped.
 | Gap rounds | 0 | 1 | 2 |
 | Subagents | none | 2 analysts + 1 verifier | up to 4 analysts + 2 verifiers |
 
-Costs are estimates of API spend only (Parallel and Firecrawl). Subagent model usage is billed by your
-Claude plan as normal. If a run passes its time box, it skips the remaining gap rounds and goes straight
+Costs are estimates of API spend only (Parallel and Firecrawl). Subagent model usage is billed by the
+Grok Build plan as normal. If a run passes its time box, it skips the remaining gap rounds and goes straight
 to verification.
 
 ## Install
 
-**1. The plugin.** In Claude Code:
-```
-/plugin marketplace add machina-exm/triangulate
-/plugin install triangulate@triangulate
-```
-Or copy the skill folder by hand:
+**1. The repo.** Clone it and open it in Grok Build. The skill is `skills/triangulate/SKILL.md`.
+`AGENTS.md` tells the agent to load it. A discovery symlink is at `.cursor/skills/triangulate`.
+
 ```bash
-git clone https://github.com/machina-exm/triangulate.git
-cp -r triangulate/skills/triangulate ~/.claude/skills/
+git clone https://github.com/TanyaHyde/triangulate.git
 ```
+
+Cloud agents for this repo use `.cursor/environment.json`.
 
 **2. Keys.**
 ```bash
@@ -75,30 +76,31 @@ cp triangulate/.env.example ~/.config/triangulate/.env   # then add your keys
 - `PARALLEL_API_KEY` (required): [platform.parallel.ai](https://platform.parallel.ai)
 - `FIRECRAWL_API_KEY` (recommended): [firecrawl.dev](https://www.firecrawl.dev/app/api-keys)
 
-Keys exported in your shell work too.
+Keys exported in the environment work too. In a Grok Build cloud agent, set them as environment secrets.
+Never paste a key into chat.
 
 **3. last30days (recommended).**
-```
-/plugin marketplace add mvanhorn/last30days-skill
-```
-Reddit, Hacker News, Polymarket and GitHub work with no setup. Run `/last30days` once to unlock more sources.
-It needs Python 3.12 or newer.
+Install the last30days skill in Grok Build. `tri.py l30` searches the Grok Build plugin cache and
+`~/.cursor` first, then leftover Claude paths. Reddit, Hacker News, Polymarket and GitHub work with no
+setup. last30days needs Python 3.12 or newer, and under an agent it requires `--plan`.
 
 **4. Check.**
 ```bash
-python3 ~/.claude/skills/triangulate/scripts/tri.py doctor --live
+python3 skills/triangulate/scripts/tri.py doctor --live
 ```
-For a plugin install, Claude finds the script path itself: ask it to "run the triangulate doctor".
+Without `PARALLEL_API_KEY`, doctor still runs and reports `NOT READY`.
 
 ## Use
 
+Ask in Grok Build, for example:
+
 ```
-/triangulate is SQLite good enough for a small SaaS in 2026?
-/triangulate quick: what does Cloudflare R2 charge for egress?
-/triangulate deep: compare the top three open-source vector databases for a 50M-row workload
+triangulate: is SQLite good enough for a small SaaS in 2026?
+triangulate quick: what does Cloudflare R2 charge for egress?
+triangulate deep: compare the top three open-source vector databases for a 50M-row workload
 ```
-Some Claude Code versions show the command as `/triangulate:triangulate`. You can also just ask
-"research ..." and the skill triggers.
+
+You can also just ask "research ..." and the skill triggers.
 
 Each run writes a folder in your current directory, `research/<date>-<slug>/`:
 
@@ -113,16 +115,17 @@ tasks/ social/    deep-research and social-pulse output
 spend.jsonl       estimated cost per API call
 ```
 
-Ask follow-up questions in the same session and Claude answers from the run folder before searching again.
+Ask follow-up questions in the same session and the agent answers from the run folder before searching again.
 
 ## The script
 
 `skills/triangulate/scripts/tri.py` is the tool layer. Standard-library Python 3.9+, no installs. Every
-command saves raw output to the run folder and prints a short summary, so Claude's context stays small.
+command saves raw output to the run folder and prints a short summary, so the agent's context stays small.
 
 | Command | Does |
 |---|---|
 | `doctor [--live]` | Checks keys, Python, last30days |
+| `l30` | Prints the last30days script path, if installed |
 | `init <slug> --mode M` | Creates a run folder |
 | `search <run> <plan.json>` | Runs many Parallel searches at once, dedupes URLs, ranks candidates |
 | `pulse <run> "<q>"` | 10-second cited orientation (Parallel Responses, low effort) |
@@ -144,6 +147,7 @@ Firecrawl bills about 30 credits per page there, and last30days already covers s
   what verifiers and the independent-site count are for.
 - Some pages block every fetcher. The brief lists them as gaps.
 - Cost figures are estimates from public prices. Check your provider dashboards for real spend.
+- A live Parallel run needs `PARALLEL_API_KEY` in the environment or `~/.config/triangulate/.env`.
 
 ## License
 

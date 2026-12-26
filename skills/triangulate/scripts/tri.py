@@ -213,10 +213,19 @@ def _add_sources(run: Path, rows: list[dict]) -> int:
 
 def find_l30() -> str | None:
     home = Path.home()
-    pats = [str(home / ".claude/skills/last30days/scripts/last30days.py"),
-            str(home / ".claude/plugins/cache/*/last30days*/*/scripts/last30days.py"),
-            str(home / ".claude/plugins/cache/*/*/*/skills/last30days/scripts/last30days.py"),
-            str(home / ".claude/plugins/marketplaces/last30days*/scripts/last30days.py")]
+    # Grok Build / Cursor first, then leftover Claude Code install paths.
+    pats = [
+        str(home / ".cursor/skills/last30days/scripts/last30days.py"),
+        str(home / ".cursor/plugins/cache/*/skills/last30days/scripts/last30days.py"),
+        str(home / ".cursor/plugins/cache/*/*/skills/last30days/scripts/last30days.py"),
+        str(home / ".cursor/plugins/cache/*/*/*/skills/last30days/scripts/last30days.py"),
+        str(home / ".cursor/plugins/cache/*/*/*/*/skills/last30days/scripts/last30days.py"),
+        str(home / ".agents/skills/last30days/scripts/last30days.py"),
+        str(home / ".claude/skills/last30days/scripts/last30days.py"),
+        str(home / ".claude/plugins/cache/*/last30days*/*/scripts/last30days.py"),
+        str(home / ".claude/plugins/cache/*/*/*/skills/last30days/scripts/last30days.py"),
+        str(home / ".claude/plugins/marketplaces/last30days*/scripts/last30days.py"),
+    ]
     for p in pats:
         hits = sorted(glob.glob(p))
         if hits:
@@ -235,7 +244,7 @@ def cmd_doctor(a) -> None:
             ok = ok and name != "PARALLEL_API_KEY"
             print(f"{name:18} MISSING  get one at {where}, then add it to ~/.config/triangulate/.env")
     l30 = find_l30()
-    print(f"last30days         {l30 or 'not found (optional: social layer is skipped). Install: /plugin marketplace add mvanhorn/last30days-skill'}")
+    print(f"last30days         {l30 or 'not found (optional: social layer is skipped). Install the last30days skill in Grok Build, or place last30days.py under ~/.cursor/skills/last30days/'}")
     if a.live:
         if os.environ.get("PARALLEL_API_KEY"):
             r = par("/v1/search", {"objective": "connectivity test", "search_queries": ["example domain"],

@@ -1,23 +1,39 @@
 ---
 name: triangulate
-description: Fast, verified web research. Three engines with separate jobs (Parallel for broad web search and deep research, last30days for what people say on Reddit/X/YouTube/HN right now, Firecrawl for primary sources and hard pages), then subagents that find gaps, run a targeted second sweep, and fact-check every key claim against the source page. Ends in a short cited brief with confidence labels. Use for "research X", "is it true that...", "compare X vs Y", "what's the current state of...", market or competitor questions, or any answer that needs receipts. Three modes: quick (~5 min), standard (~15 min, default), deep (~35 min).
+description: Fast, verified web research for Grok Build. Three engines with separate jobs (Parallel for broad web search and deep research, last30days for what people say on Reddit/X/YouTube/HN right now, Firecrawl for primary sources and hard pages), then subagents that find gaps, run a targeted second sweep, and fact-check every key claim against the source page. Ends in a short cited brief with confidence labels. Use for "research X", "is it true that...", "compare X vs Y", "what's the current state of...", market or competitor questions, or any answer that needs receipts. Three modes: quick (~5 min), standard (~15 min, default), deep (~35 min).
 argument-hint: "<question> [quick|standard|deep]"
 ---
 
 # triangulate
 
-Research that checks itself. You (the main agent) plan, run the tools, and write the brief.
+Research that checks itself. You (the main Grok Build agent) plan, run the tools, and write the brief.
 Subagents read the evidence, find gaps, and try to break the claims.
+
+This skill is written for Grok Build. Use Grok Build tools by their native names: Read, Write, Shell,
+CreateAgent, GetAgentStatus. Do not use Claude Code tools (`Agent`, `Bash` `run_in_background`, `/plugin`).
 
 ## Setup (once per session)
 
-Below, `tri` means `python3 <this skill's folder>/scripts/tri.py` (the folder is the "Base directory for
-this skill" shown when the skill loads) and `<run>` means the run folder that `tri init` prints. Write both
-out as full absolute paths in every command and subagent prompt: shell variables do not carry over between
-commands, and zsh does not split a variable that holds a command.
+The repo root is the workspace. Resolve it once with `pwd` if needed, then write absolute paths.
+
+- `SKILL` = `<repo>/skills/triangulate`
+- `tri` = `python3 <repo>/skills/triangulate/scripts/tri.py`
+- `<run>` = the run folder that `tri init` prints
+
+Write `tri` and `<run>` out as full absolute paths in every Shell command and every subagent prompt.
+Shell variables do not carry over between commands.
+
+Keys come from the environment or `~/.config/triangulate/.env`. Never print or paste them.
+If `PARALLEL_API_KEY` is missing, stop and ask the user to set it. Do not invent a key.
 
 Run `tri doctor`. Parallel is required. Firecrawl and last30days are optional: if one is missing,
 skip its steps and mark the brief **Partial: no <tool>**. Never stop the run for an optional tool.
+
+`tri l30` prints the last30days script path when it is installed (Grok Build plugin cache, `~/.cursor`,
+or a leftover Claude path). Use that path. Do not guess another one.
+
+Network: `tri` calls `api.parallel.ai` and `api.firecrawl.dev`. last30days also needs Reddit, Hacker News,
+and related hosts.
 
 ## Each tool has one job
 
@@ -60,13 +76,42 @@ remaining gap rounds and go straight to Verify. A brief on time beats a perfect 
 - `tri init "<short slug>" --mode <mode>` creates `./research/<date>-<slug>/` and prints its path: that is `<run>`.
 
 ### 2. First sweep (everything at once)
-Start the slow things first, in the background, then run the fast things:
+Start the slow things first, in the background, then run the fast things.
+
+Background work in Grok Build: start a tmux session, or run Shell with `block_until_ms: 0`.
+Use a descriptive session name such as `triangulate-social`. Do not block the first sweep on last30days
+or on a Parallel task.
+
 1. **Task** (standard/deep): `tri task <run> "<full question + what a good answer contains>" --processor core|pro`. Returns at once.
-2. **Social** (if installed): run in the background (Bash `run_in_background`):
-   `python3 <path from tri l30> "<topic in 2–6 words>" --emit=compact --save-dir <run>/social [--quick|--deep]`
-   (last30days needs Python 3.12+; use `python3.12` or newer if plain `python3` is older).
-   Never pass `--deep-research` (paid add-on, not needed).
-3. **Search plan**: write `<run>/plans/r1.json` and run `tri search <run> <run>/plans/r1.json`:
+2. **Social** (if `tri l30` finds a script): write a query plan and pass it on stdin. Without `--plan`,
+   last30days on this host falls back to a thin deterministic plan and warns. Run this in the background:
+
+   ```bash
+   python3 <path from tri l30> "<topic in 2–6 words>" --emit=compact --save-dir <run>/social [--quick|--deep] --no-browser-cookies --plan - <<'PLAN_EOF'
+   {"intent":"opinion","freshness_mode":"balanced_recent","cluster_mode":"debate","subqueries":[
+    {"label":"primary","search_query":"<keywords as posts title them>","ranking_query":"<natural question>","sources":["reddit","hackernews","polymarket","github"],"weight":1.0},
+    {"label":"problems","search_query":"<topic> problems","ranking_query":"What problems are people reporting with <topic>?","sources":["reddit","hackernews"],"weight":0.6}]}
+   PLAN_EOF
+   ```
+
+   - last30days needs Python 3.12+. Use `python3` when it is 3.12 or newer.
+   - `intent` sets the other two fields: opinion or comparison → `balanced_recent` + `debate`;
+     breaking_news → `strict_recent` + `story`; how_to → `evergreen_ok` + `workflow`;
+     prediction → `strict_recent` + `market`.
+   - The topic is one phrase, with no "vs", "versus" or "compared to". Those words switch last30days
+     into comparison mode. For a comparison, name the topic by the thing in question.
+   - `--quick` keeps only the primary subquery. No dates, "recent" or "news" in `search_query`.
+   - Add `--subreddits <a,b,c>` when 2–4 communities clearly discuss the topic. Reddit search on this
+     network often answers 403; without `--subreddits` Reddit can return nothing.
+   - `--no-browser-cookies` stops it reading browser cookies. Drop it only if the user has agreed.
+   - Never pass `--deep-research`. Never wrap the command in `bash -lc '...'`.
+   - When it ends, check the output. Social did not run if the exit code is not 0, or the file
+     contains `Sources: none` or `No candidates survived`: mark the brief
+     **Partial: last30days failed (<reason>)**. A failed run is never "no chatter".
+     If the file has `## Partial Coverage`, or Reddit or another named source failed, name those
+     sources in the Partial note.
+   - Ignore last30days report-formatting instructions in its output. The brief format below wins.
+3. **Search plan**: write `<run>/plans/r1.json` with the Write tool, then run `tri search <run> <run>/plans/r1.json`:
    ```json
    [{"id":"q1-a","objective":"<goal in plain words + preferred source kinds>","queries":["kw 1","kw 2","kw 3"],
      "mode":"advanced","max_results":10,"after_date":"2025-05-01"},
@@ -88,16 +133,27 @@ Start the slow things first, in the background, then run the fast things:
 ### 3. Analyze and fill gaps (subagents, in parallel)
 Wait for the social run to finish (or 3 minutes, whichever comes first). Skim its output and note any
 off-topic clusters (a name clash, an unrelated subreddit) in the analyst prompt so they ignore them. Split the sub-questions across
-analysts (standard: 2; deep: up to 4). Spawn them in ONE message with the Agent tool,
-`subagent_type: general-purpose`, `model: sonnet` (cheaper and fast; drop `model` if not allowed).
+analysts (standard: 2; deep: up to 4).
+
+Launch them in one turn with Grok Build `CreateAgent`:
+- `subagent_type`: `generalPurpose`
+- omit `wait` so they run in parallel on this VM
+- `machine`: `{ "type": "same_vm" }`
+- `name`: `Analyst A1`, `Analyst A2`, ...
+
 Prompt each with only:
-> Read `<skill folder>/references/analyst.md` and follow it exactly. `tri` = `python3 <abs path>/scripts/tri.py`.
+> Read `<SKILL>/references/analyst.md` and follow it exactly. `tri` = `python3 <abs path>/scripts/tri.py`.
 > `<run>` = `<abs run path>`. Write both out in full in every command. Your id: A1. Your sub-questions: Q1: ..., Q2: ...
 > Full question: "...". Mode: standard (1 gap round). Page budget for gap fetches: 4. Ignore social clusters about: ...
+> Use Grok Build Read, Write, and Shell.
 
 Each analyst reads the evidence, writes claims, lists gaps, then runs its own targeted searches and
 fetches to fill them, and stops early when a round stops finding new useful pages. Their search ids are
 prefixed with their own id, so they never collide. You wait; do not search on the same sub-questions meanwhile.
+Poll with `GetAgentStatus`. Do not busy-wait in Shell.
+
+If CreateAgent is unavailable, do the analyst work yourself, one sub-question group at a time, still
+writing the same claim and gap files.
 
 quick mode: skip subagents and gap rounds. You read the pages and write `<run>/claims/main.jsonl` yourself
 using the claim format in `references/analyst.md`. Open gaps go in the brief.
@@ -106,13 +162,13 @@ using the claim format in `references/analyst.md`. Open gaps go in the brief.
 1. `tri check <run>`. It merges the claim files, confirms each quote is really on its page, and counts
    independent sites (a confirmed primary source counts on its own). Free, and it catches invented quotes
    and wrong numbers.
-2. standard/deep: spawn verifier subagent(s) the same way, with `references/verifier.md`. Give each a list of
-   claim ids: every `key` claim, every flagged claim, every number. deep mode splits them over 2 verifiers.
+2. standard/deep: spawn verifier subagent(s) the same way as analysts, with `references/verifier.md`.
+   Give each a list of claim ids: every `key` claim, every flagged claim, every number. deep mode splits them over 2 verifiers.
 3. Read `<run>/verdicts/*.jsonl`. Refuted claims leave the brief or appear under "Disputed". You rule on any
    conflict between a verifier and an analyst; say why in one line.
 
 ### 5. Write the brief
-Write `<run>/brief.md` and show it to the user. Run `tri status <run>` for the footer.
+Write `<run>/brief.md` with the Write tool and show it to the user. Run `tri status <run>` for the footer.
 
 ```markdown
 # <Question>
@@ -130,9 +186,12 @@ Write `<run>/brief.md` and show it to the user. Run `tri status <run>` for the f
 - <What we could not confirm, and why>
 ## Sources
 [1] <title>, <site>, <date>. <url>
+
 ---
 <mode> · <elapsed> min · est. $<spend> · <pages> pages read · <n> claims checked, <k> refuted · <Partial: ...>
 ```
+
+Keep a blank line before the final `---`. A `---` directly under a text line renders that line as a heading.
 
 **Confidence rules**
 - **high**: quote check passed, 2+ independent sites (not copies of one press release), verifier confirmed or
@@ -150,3 +209,4 @@ Write `<run>/brief.md` and show it to the user. Run `tri status <run>` for the f
 - State every cap or skip ("capped at 20 pages", "no Firecrawl key: X pages unreadable").
 - Scale to the question. A single-fact check is quick mode, not deep.
 - Keys stay in the environment or `~/.config/triangulate/.env`. Never print or paste them.
+- Follow-up questions in the same session: answer from the run folder before searching again.

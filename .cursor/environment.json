@@ -1,0 +1,4 @@
+{
+  "install": "python3 -c \"import ast, pathlib; ast.parse(pathlib.Path('skills/triangulate/scripts/tri.py').read_text())\"\npython3 skills/triangulate/scripts/tri.py doctor",
+  "start": ""
+}
