@@ -1,0 +1,23 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Syntax check
+        run: |
+          python3 -c "import ast, pathlib; ast.parse(pathlib.Path('skills/triangulate/scripts/tri.py').read_text())"
+          python3 -c "import ast, pathlib; ast.parse(pathlib.Path('skills/triangulate/scripts/setup-keys.py').read_text())"
+          python3 -m py_compile skills/triangulate/scripts/tri.py skills/triangulate/scripts/setup-keys.py tests/test_verify.py
+      - name: Offline doctor
+        run: python3 skills/triangulate/scripts/tri.py doctor
+      - name: Verify tests
+        run: python3 -m unittest discover -s tests -v
