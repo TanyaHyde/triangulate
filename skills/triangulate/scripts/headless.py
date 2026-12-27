@@ -18,6 +18,13 @@ HERE = Path(__file__).resolve().parent
 TRI = HERE / "tri.py"
 
 
+def _fail(proc: subprocess.CompletedProcess, fallback: str) -> None:
+    sys.stderr.write(proc.stderr or proc.stdout or fallback)
+    if not (proc.stderr or proc.stdout or fallback).endswith("\n"):
+        sys.stderr.write("\n")
+    sys.exit(proc.returncode or 1)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("config", help="JSON or YAML research config")
@@ -29,17 +36,30 @@ def main() -> None:
         cmd.append("--resume")
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
-        sys.stderr.write(proc.stderr or proc.stdout)
-        sys.exit(proc.returncode)
-    run = proc.stdout.strip().splitlines()[-1]
+        _fail(proc, "ERROR: tri run failed\n")
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    if not lines:
+        sys.stderr.write("ERROR: tri run printed no run folder\n")
+        sys.exit(1)
+    run = lines[-1]
+    if not (Path(run) / "run.json").is_file():
+        sys.stderr.write(f"ERROR: {run} is not a run folder (no run.json)\n")
+        sys.exit(1)
     status = subprocess.run(
         [sys.executable, str(TRI), "status", run, "--json"],
-        capture_output=True, text=True, check=True,
+        capture_output=True, text=True,
     )
+    if status.returncode != 0:
+        _fail(status, "ERROR: tri status failed\n")
+    try:
+        status_payload = json.loads(status.stdout)
+    except json.JSONDecodeError:
+        sys.stderr.write("ERROR: tri status did not return JSON\n")
+        sys.exit(1)
     payload = {
         "run": run,
-        "status": json.loads(status.stdout),
-        "next": "Follow skills/triangulate/SKILL.md from the swept phase. Do not ask clarifying questions.",
+        "status": status_payload,
+        "next": "Follow skills/triangulate/SKILL.md from the scoped phase. Do not ask clarifying questions.",
         "workflow": ".grok/workflows/triangulate.js",
     }
     print(json.dumps(payload, indent=2))

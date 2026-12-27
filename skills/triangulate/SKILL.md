@@ -106,7 +106,8 @@ remaining gap rounds and go straight to Verify. A brief on time beats a perfect 
 - Interactive runs: if the question is ambiguous in a way that changes the answer (which market, which
   time frame, what "best" means), ask ONE question. Otherwise assume, and state the assumption in the brief.
 - `tri run <config>` or `tri init "<short slug>" --mode <mode> --question "<full question>"` creates the
-  run folder and prints its path: that is `<run>`. Same-day slug collisions are refused unless `--resume`.
+  run folder and prints its path: that is `<run>`. `tri init` refuses a same-day slug collision unless
+  `--resume`. `tri run` appends a time suffix when that day's folder already exists.
 - `tri mark <run> scoped` if the phase is not already scoped.
 
 ### 2. First sweep (everything at once)

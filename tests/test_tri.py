@@ -14,6 +14,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 TRI = ROOT / "skills" / "triangulate" / "scripts" / "tri.py"
+HEADLESS = ROOT / "skills" / "triangulate" / "scripts" / "headless.py"
 SETUP = ROOT / "skills" / "triangulate" / "scripts" / "setup-keys.py"
 
 sys.path.insert(0, str(TRI.parent))
@@ -133,6 +134,25 @@ class InitAndRunTests(unittest.TestCase):
         self.assertEqual(mk.returncode, 0, mk.stderr)
         skip = run_tri("mark", str(run), "checked")
         self.assertNotEqual(skip.returncode, 0)
+
+    def test_headless_starts_from_scoped_and_handles_status_errors(self):
+        cfg = self.root / "c.json"
+        cfg.write_text(json.dumps({"question": "Q", "mode": "quick"}))
+        proc = subprocess.run(
+            [sys.executable, str(HEADLESS), str(cfg), "--root", str(self.root / "h")],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertIn("scoped phase", payload["next"])
+        self.assertNotIn("swept phase", payload["next"])
+        self.assertTrue((Path(payload["run"]) / "run.json").is_file())
+        bad = subprocess.run(
+            [sys.executable, str(HEADLESS), str(self.root / "missing.json"), "--root", str(self.root / "h")],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertNotIn("Traceback", bad.stderr + bad.stdout)
 
 
 class SearchSafetyTests(unittest.TestCase):

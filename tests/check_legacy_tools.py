@@ -11,7 +11,9 @@ SCAN = [
     ROOT / "AGENTS.md",
     ROOT / "README.md",
     ROOT / "skills" / "triangulate",
+    ROOT / ".grok" / "workflows",
 ]
+SCAN_SUFFIXES = {".md", ".py", ".json", ".yml", ".yaml", ".js"}
 
 
 def iter_files(path: Path):
@@ -19,20 +21,34 @@ def iter_files(path: Path):
         yield path
         return
     for p in path.rglob("*"):
-        if p.is_file() and p.suffix in {".md", ".py", ".json", ".yml", ".yaml"}:
+        if p.is_file() and p.suffix in SCAN_SUFFIXES:
             yield p
+
+
+def workflow_js_files():
+    seen: set[Path] = set()
+    for pattern in ("**/.grok/workflows/*.js", "**/*workflow*.js"):
+        for path in ROOT.glob(pattern):
+            if path.is_file() and path not in seen:
+                seen.add(path)
+                yield path
 
 
 def main() -> int:
     hits = []
+    scanned: set[Path] = set()
     for root in SCAN:
         if not root.exists():
             continue
         for path in iter_files(root):
-            text = path.read_text(errors="ignore")
-            for needle in NEEDLES:
-                if needle in text:
-                    hits.append(f"{path.relative_to(ROOT)}: {needle}")
+            scanned.add(path.resolve())
+    for path in workflow_js_files():
+        scanned.add(path.resolve())
+    for path in sorted(scanned):
+        text = path.read_text(errors="ignore")
+        for needle in NEEDLES:
+            if needle in text:
+                hits.append(f"{path.relative_to(ROOT)}: {needle}")
     if hits:
         print("legacy tool names found:")
         print("\n".join(hits))
