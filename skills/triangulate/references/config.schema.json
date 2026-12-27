@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/TanyaHyde/triangulate/skills/triangulate/references/config.schema.json",
+  "title": "triangulate research config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["question"],
+  "properties": {
+    "question": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The research question. Headless runs do not pause to clarify it."
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["quick", "standard", "deep"],
+      "default": "standard"
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "region": { "type": "string" },
+        "timeframe": { "type": "string" },
+        "audience": { "type": "string" }
+      }
+    },
+    "lenses": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "default": ["evidence", "counter", "pulse"],
+      "items": { "type": "string", "enum": ["evidence", "counter", "pulse"] }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "usd": { "type": "number", "exclusiveMinimum": 0 },
+        "minutes": { "type": "number", "exclusiveMinimum": 0 },
+        "pages": { "type": "integer", "exclusiveMinimum": 0 }
+      }
+    },
+    "deliver": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "target_dir": { "type": "string" },
+        "webhook": { "type": "string" },
+        "notify": { "type": "string", "description": "Optional shell command run after delivery." }
+      }
+    }
+  }
+}

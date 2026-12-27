@@ -1,0 +1,20 @@
+{
+  "question": "Is SQLite good enough for a small SaaS in 2026?",
+  "mode": "standard",
+  "scope": {
+    "region": "global",
+    "timeframe": "2025-2026",
+    "audience": "engineers choosing a database for a small SaaS"
+  },
+  "lenses": ["evidence", "counter", "pulse"],
+  "budget": {
+    "usd": 0.5,
+    "minutes": 15,
+    "pages": 20
+  },
+  "deliver": {
+    "target_dir": "./research-out",
+    "webhook": "",
+    "notify": ""
+  }
+}

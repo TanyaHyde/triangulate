@@ -16,8 +16,15 @@ jobs:
         run: |
           python3 -c "import ast, pathlib; ast.parse(pathlib.Path('skills/triangulate/scripts/tri.py').read_text())"
           python3 -c "import ast, pathlib; ast.parse(pathlib.Path('skills/triangulate/scripts/setup-keys.py').read_text())"
-          python3 -m py_compile skills/triangulate/scripts/tri.py skills/triangulate/scripts/setup-keys.py tests/test_verify.py
+          python3 -c "import ast, pathlib; ast.parse(pathlib.Path('skills/triangulate/scripts/headless.py').read_text())"
+          python3 -m py_compile skills/triangulate/scripts/tri.py skills/triangulate/scripts/setup-keys.py skills/triangulate/scripts/headless.py tests/test_verify.py tests/test_tri.py tests/test_e2e.py
+      - name: Legacy tool names
+        run: python3 tests/check_legacy_tools.py
       - name: Offline doctor
         run: python3 skills/triangulate/scripts/tri.py doctor
-      - name: Verify tests
+      - name: Config examples
+        run: |
+          python3 -c "import json, pathlib; json.loads(pathlib.Path('research.example.json').read_text()); json.loads(pathlib.Path('skills/triangulate/references/config.schema.json').read_text())"
+          python3 skills/triangulate/scripts/tri.py run research.example.json --root /tmp/tri-ci-research
+      - name: Tests
         run: python3 -m unittest discover -s tests -v
