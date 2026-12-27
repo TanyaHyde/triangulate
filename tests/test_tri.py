@@ -318,6 +318,77 @@ class EnvAndHttpTests(unittest.TestCase):
         self.assertIn("NOT READY", p.stdout)
 
 
+def _write_verifiable_brief(run: Path) -> str:
+    url = "https://example.com/sqlite"
+    uid = tri.url_id(url)
+    quote = "SQLite is a C-language library that implements a SQL database engine."
+    (run / "pages" / f"{uid}.md").write_text(
+        f"---\nurl: {url}\ntitle: 'SQLite'\ndate: 2026-01-01\nvia: fixture\n"
+        f"fetched: 2026-01-01T00:00:00\n---\n\n{quote}\n"
+    )
+    tri.add_sources(run, [{"url": url, "title": "SQLite", "found_by": ["q1"]}])
+    (run / "claims.jsonl").write_text(json.dumps({
+        "id": "E-1", "importance": "key", "kind": "fact",
+        "claim": "SQLite is a SQL library.",
+        "sources": [{"url": url, "quote": quote, "primary": True}],
+    }) + "\n")
+    (run / "check.jsonl").write_text(json.dumps({
+        "id": "E-1", "importance": "key", "kind": "fact",
+        "independent_domains": 1,
+        "quotes": [{"url": url, "status": "exact", "score": 1.0}],
+        "flag": [], "primary_source": True,
+    }) + "\n")
+    (run / "spend.jsonl").write_text(json.dumps({
+        "t": 0, "item": "search:fast", "usd": 0.001, "note": "q1",
+    }) + "\n")
+    (run / "brief.md").write_text(
+        "# Q\n"
+        "**Answer:** SQLite is a SQL library.\n\n"
+        "## Findings\n"
+        "1. **SQLite is a SQL library** (confidence: high). It is a C library. [1]\n"
+        "## Sources\n"
+        f"[1] SQLite, example.com, 2026. {url}\n\n"
+        "---\n"
+        "quick\n"
+    )
+    return url
+
+
+class SearchBudgetFlushTests(unittest.TestCase):
+    def test_mid_batch_budget_stop_still_registers_completed_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "c.json"
+            cfg.write_text(json.dumps({
+                "question": "Q", "mode": "quick",
+                "budget": {"usd": 0.006, "minutes": 30, "pages": 8},
+            }))
+            run = Path(run_tri("run", str(cfg), "--root", str(root / "r")).stdout.strip())
+            plan = root / "plan.json"
+            plan.write_text(json.dumps([
+                {"id": "q1", "objective": "first", "queries": ["sqlite"], "mode": "advanced"},
+                {"id": "q2", "objective": "second", "queries": ["sqlite wal"], "mode": "advanced"},
+            ]))
+
+            def fake_par(path, body=None, method="POST", timeout=120):
+                objective = (body or {}).get("objective", "hit")
+                return {"results": [{
+                    "url": f"https://example.com/{objective}",
+                    "title": objective,
+                    "excerpts": [f"{objective} excerpt"],
+                }]}
+
+            args = type("Args", (), {"run": str(run), "plan": str(plan), "top": 25, "force": False})()
+            with mock.patch.object(tri, "par", side_effect=fake_par):
+                with self.assertRaises(SystemExit) as ctx:
+                    tri.cmd_search(args)
+            self.assertIn("budget exceeded", str(ctx.exception))
+            self.assertTrue((run / "search" / "q1.json").is_file())
+            sources = [json.loads(ln) for ln in (run / "sources.jsonl").read_text().splitlines() if ln.strip()]
+            urls = {row["url"] for row in sources}
+            self.assertIn("https://example.com/first", urls)
+
+
 class DeliveryTests(unittest.TestCase):
     def test_deliver_writes_done(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -329,12 +400,33 @@ class DeliveryTests(unittest.TestCase):
                 "deliver": {"target_dir": str(out)},
             }))
             run = Path(run_tri("run", str(cfg), "--root", str(root / "r")).stdout.strip())
-            (run / "brief.md").write_text("# Q\n**Answer:** yes.\n")
+            _write_verifiable_brief(run)
             proc = run_tri("deliver", str(run))
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertTrue((out / "DONE").is_file())
             self.assertTrue((out / "brief.md").is_file())
             self.assertTrue((out / "state.json").is_file())
+
+    def test_deliver_refuses_invalid_run_unless_forced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "c.json"
+            out = root / "out"
+            forced = root / "forced"
+            cfg.write_text(json.dumps({
+                "question": "Q", "mode": "quick",
+                "deliver": {"target_dir": str(out)},
+            }))
+            run = Path(run_tri("run", str(cfg), "--root", str(root / "r")).stdout.strip())
+            (run / "brief.md").write_text("# Q\n**Answer:** yes.\n")
+            refused = run_tri("deliver", str(run))
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("deliver refused", refused.stderr + refused.stdout)
+            self.assertFalse((out / "DONE").exists())
+            forced_proc = run_tri("deliver", str(run), "--force", "--target", str(forced))
+            self.assertEqual(forced_proc.returncode, 0, forced_proc.stdout + forced_proc.stderr)
+            self.assertTrue((forced / "DONE").is_file())
+            self.assertTrue((forced / "brief.md").is_file())
 
 
 if __name__ == "__main__":

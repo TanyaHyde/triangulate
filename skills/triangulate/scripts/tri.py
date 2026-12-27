@@ -1059,20 +1059,24 @@ def cmd_search(a) -> None:
         print("nothing to run (all search ids already done)")
         return
     rows, errors, per = [], [], {}
-    with cf.ThreadPoolExecutor(max_workers=8) as ex:
-        for s, r in ex.map(_one_search, todo):
-            mode = s.get("mode", "advanced")
-            if "_error" in r:
-                errors.append(f"{s['id']}: {r['_error'][:160]}")
-                continue
-            spend(run, f"search:{mode}", COST.get(f"search:{mode}", 0.005), s["id"])
-            atomic_write(run / "search" / f"{s['id']}.json", json.dumps({"spec": s, "response": r}, indent=1))
-            res = r.get("results", [])
-            per[s["id"]] = len(res)
-            for x in res:
-                rows.append({"url": x.get("url", ""), "title": x.get("title", ""), "date": x.get("publish_date"),
-                             "excerpt": " … ".join(x.get("excerpts") or [])[:1500], "found_by": [s["id"]]})
-    new = add_sources(run, rows)
+    new = 0
+    try:
+        with cf.ThreadPoolExecutor(max_workers=8) as ex:
+            for s, r in ex.map(_one_search, todo):
+                mode = s.get("mode", "advanced")
+                if "_error" in r:
+                    errors.append(f"{s['id']}: {r['_error'][:160]}")
+                    continue
+                spend(run, f"search:{mode}", COST.get(f"search:{mode}", 0.005), s["id"])
+                atomic_write(run / "search" / f"{s['id']}.json", json.dumps({"spec": s, "response": r}, indent=1))
+                res = r.get("results", [])
+                per[s["id"]] = len(res)
+                for x in res:
+                    rows.append({"url": x.get("url", ""), "title": x.get("title", ""), "date": x.get("publish_date"),
+                                 "excerpt": " … ".join(x.get("excerpts") or [])[:1500], "found_by": [s["id"]]})
+    finally:
+        if rows:
+            new = add_sources(run, rows)
     total = len(read_jsonl(run / "sources.jsonl"))
     print(f"searches run: {len(per)}  results: {sum(per.values())}  new unique URLs: {new}  total sources: {total}")
     for e in errors:
@@ -1870,6 +1874,12 @@ def cmd_verify(a) -> None:
 
 def cmd_deliver(a) -> None:
     run = run_dir(a.run)
+    if not getattr(a, "force", False):
+        try:
+            cmd_verify(argparse.Namespace(run=str(run)))
+        except SystemExit as e:
+            if e.code not in (0, None):
+                sys.exit("ERROR: deliver refused because verify failed. Pass --force to override.")
     meta = load_run_meta(run)
     deliver = meta.get("deliver") or {}
     target = Path(a.target or deliver.get("target_dir") or "")
@@ -1953,7 +1963,7 @@ def main() -> None:
     s = sub.add_parser("status"); s.add_argument("run"); s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_status)
     s = sub.add_parser("verify"); s.add_argument("run"); s.set_defaults(f=cmd_verify)
     s = sub.add_parser("deliver"); s.add_argument("run"); s.add_argument("--target"); s.add_argument("--webhook")
-    s.add_argument("--notify"); s.set_defaults(f=cmd_deliver)
+    s.add_argument("--notify"); s.add_argument("--force", action="store_true"); s.set_defaults(f=cmd_deliver)
     a = ap.parse_args()
     a.f(a)
 

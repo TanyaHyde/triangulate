@@ -55,7 +55,8 @@ When the user gives a config path, or asks for an unattended / headless run:
 3. Follow the phase machine in `state.json`: `scoped` → `swept` → `researched` → `checked` →
    `verified` → `briefed` → `delivered`. After each phase, `tri mark <run> <phase>` and `tri status <run> --json`.
 4. If the session dies, `tri resume <run>` prints the next phase. Continue from there.
-5. Finish with `tri deliver <run>` so artifacts survive VM teardown.
+5. Finish with `tri deliver <run>` so artifacts survive VM teardown. Delivery runs `tri verify` first
+   and refuses to copy artifacts if verification fails, unless `--force` is passed.
 
 Interactive questions without a config file still work: write a one-off JSON config from the question
 and mode, then `tri run`.

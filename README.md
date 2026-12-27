@@ -164,7 +164,7 @@ command saves raw output to the run folder and prints a short summary, so the ag
 | `quote <run> <id> "<phrase>"` | Prints the page's exact sentences for a phrase, ready to paste as a quote |
 | `status <run> [--json]` | Elapsed time, estimated spend, counts, phase |
 | `verify <run>` | Fail-closed integrity, citations, quotes, verdicts, spend |
-| `deliver <run>` | Copies artifacts, writes `DONE`, optional webhook/notify |
+| `deliver <run>` | Verifies first, then copies artifacts, writes `DONE`, optional webhook/notify |
 
 Social-network URLs (X, Instagram, TikTok, Facebook, Threads) are skipped by `fetch` by default:
 Firecrawl bills about 30 credits per page there, and last30days already covers social. Use `--social` to force it.
