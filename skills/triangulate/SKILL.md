@@ -253,7 +253,9 @@ then `tri verify <run>`, then `tri deliver <run>` when a delivery target is conf
 ```
 
 Keep a blank line before the final `---`. A `---` directly under a text line renders that line as a heading.
-Every finding needs at least one `[n]` citation. Every `[n]` needs a `## Sources` line with a fetched URL.
+Every finding needs at least one `[n]` citation. Every `[n]` needs a `## Sources` line with a URL.
+Findings URLs must be fetched pages. Social/opinion citations may use an unfetched post URL when the
+claim source is marked `via: social`.
 
 **Confidence rules**
 - **high**: quote check passed, 2+ independent sites (not copies of one press release), verifier confirmed or

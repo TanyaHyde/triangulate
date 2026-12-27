@@ -1764,7 +1764,37 @@ def cmd_verify(a) -> None:
             if not urls:
                 errors.append(f"Sources [{n}] has no URL")
         cited_urls = {clean_cited_url(u) for u in extract_urls(body)}
-        missing = [u for u in cited_urls if url_id(u) not in fetched_ids]
+        social_sec = _section(body, "What people are saying (social, last 30 days)")
+        findings_ids = {url_id(u) for u in extract_urls(findings)}
+        social_sec_ids = {url_id(u) for u in extract_urls(social_sec)}
+        social_claim_ids = {
+            url_id(s.get("url", ""))
+            for c in claims
+            for s in c.get("sources", [])
+            if s.get("via") == "social" and s.get("url")
+        }
+        social_file_ids: set[str] = set()
+        if (run / "social").is_dir():
+            social_blob = "\n".join(
+                p.read_text(errors="ignore")
+                for p in (run / "social").glob("*")
+                if p.is_file()
+            )
+            social_file_ids = {url_id(u) for u in extract_urls(social_blob)}
+        missing = []
+        for u in cited_urls:
+            uid = url_id(u)
+            if uid in fetched_ids:
+                continue
+            # Findings stay fail-closed: factual citations must be fetched pages.
+            if uid in findings_ids:
+                missing.append(u)
+                continue
+            if uid in social_claim_ids:
+                continue
+            if uid in social_sec_ids and (uid in social_claim_ids or uid in social_file_ids):
+                continue
+            missing.append(u)
         if missing:
             errors.append(f"brief cites {len(missing)} URL(s) that were not fetched")
         claim_urls = {norm_url(s.get("url", "")) for c in claims for s in c.get("sources", []) if s.get("url")}
