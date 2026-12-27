@@ -190,6 +190,54 @@ class BudgetAndJsonTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             tri.enforce_budget(run, extra_pages=1)
 
+    def test_time_box_is_advisory_for_check_and_verify(self):
+        cfg = self.root / "c.json"
+        cfg.write_text(json.dumps({
+            "question": "Q", "mode": "quick",
+            "budget": {"usd": 1, "minutes": 5, "pages": 8},
+        }))
+        run = Path(run_tri("run", str(cfg), "--root", str(self.root / "r")).stdout.strip())
+        meta = json.loads((run / "run.json").read_text())
+        meta["started"] = 1  # older than any minutes budget
+        (run / "run.json").write_text(json.dumps(meta))
+        url = "https://example.com/sqlite"
+        uid = tri.url_id(url)
+        quote = "SQLite is a C-language library that implements a SQL database engine."
+        (run / "pages" / f"{uid}.md").write_text(
+            f"---\nurl: {url}\ntitle: 'SQLite'\ndate: 2026-01-01\nvia: fixture\n"
+            f"fetched: 2026-01-01T00:00:00\n---\n\n{quote}\n"
+        )
+        tri.add_sources(run, [{"url": url, "title": "SQLite", "found_by": ["q1"]}])
+        (run / "claims" / "evidence.jsonl").write_text(json.dumps({
+            "id": "E-1", "importance": "key", "kind": "fact",
+            "claim": "SQLite is a SQL library.",
+            "sources": [{"url": url, "quote": quote, "primary": True}],
+        }) + "\n")
+        (run / "spend.jsonl").write_text(json.dumps({
+            "t": 0, "item": "search:fast", "usd": 0.001, "note": "q1",
+        }) + "\n")
+        checked = run_tri("check", str(run))
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        self.assertIn("time box exceeded", checked.stderr + checked.stdout)
+        (run / "brief.md").write_text(
+            "# Q\n"
+            "**Answer:** SQLite is a SQL library.\n\n"
+            "## Findings\n"
+            "1. **SQLite is a SQL library** (confidence: high). It is a C library. [1]\n"
+            "## Sources\n"
+            f"[1] SQLite, example.com, 2026. {url}\n\n"
+            "---\n"
+            "quick\n"
+        )
+        verified = run_tri("verify", str(run))
+        self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
+        self.assertIn("VERIFY OK", verified.stdout)
+        self.assertIn("time box exceeded", verified.stderr + verified.stdout)
+        with self.assertRaises(SystemExit) as ctx:
+            tri.enforce_budget(run, extra_usd=2)
+        self.assertIn("budget exceeded", str(ctx.exception))
+        self.assertIn("usd", str(ctx.exception))
+
     def test_json_extract_registers_and_checks(self):
         p = run_tri("init", "j", "--mode", "quick", "--root", str(self.root))
         run = Path(p.stdout.strip())

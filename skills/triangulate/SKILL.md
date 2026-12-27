@@ -92,7 +92,8 @@ Pick from the user's words or the config `mode`. Default **standard**. Say the m
 | Default page cap | 8 | 20 | 40 |
 
 Page caps count fetched pages, not search results. Cache hits are free and don't count.
-`tri` enforces `budget.usd`, `budget.minutes`, and `budget.pages` from the run config.
+`tri` hard-stops on `budget.usd` and `budget.pages`. `budget.minutes` is an advisory time box: an
+overrun prints a warning and the run continues so `check` and `verify` can still finish.
 
 **Time box rule.** Run `tri status <run>` after each phase. If elapsed time passes the box, skip the
 remaining gap rounds and go straight to Verify. A brief on time beats a perfect brief late.

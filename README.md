@@ -53,8 +53,8 @@ brief says what was skipped.
 | Subagents | 3 researchers | 3 researchers + 1 verifier | 3 researchers + 2 verifiers |
 
 Costs are estimates of API spend only (Parallel and Firecrawl). Subagent model usage is billed by the
-Grok Build plan as normal. Budgets in the config are enforced by `tri.py`. If a run passes its time box,
-it skips the remaining gap rounds and goes straight to verification.
+Grok Build plan as normal. `tri.py` hard-stops on the USD and page budgets. The time box is advisory:
+if a run passes it, `tri.py` warns, remaining gap rounds are skipped, and verification still runs.
 
 ## Install
 
