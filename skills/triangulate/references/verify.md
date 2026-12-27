@@ -39,7 +39,9 @@ If the official page and a secondary page disagree, keep both, prefer the offici
    - a refuted claim still appears in Findings and not under `## Disputed`
    - the brief is missing **Answer:**, confidence labels, Findings, or `## Sources`
    - a finding has no `[n]` citation, a citation has no Sources entry, or Sources has no URL
-   - the brief cites a URL whose page was not fetched (`pages/*.md` or `pages/*.json`)
+   - the brief cites a URL whose page was not fetched (`pages/*.md` or `pages/*.json`),
+     except unfetched social URLs that are backed by a `via: social` claim, or that appear
+     only outside Findings and are tied to social pulse evidence
    - last30days failed (`engines.json` status `failed`, or social output `Sources: none` /
      `No candidates survived`) and the brief has no `Partial:` note that names last30days or the social layer
 

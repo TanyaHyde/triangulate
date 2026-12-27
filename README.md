@@ -53,8 +53,8 @@ brief says what was skipped.
 | Subagents | 3 researchers | 3 researchers + 1 verifier | 3 researchers + 2 verifiers |
 
 Costs are estimates of API spend only (Parallel and Firecrawl). Subagent model usage is billed by the
-Grok Build plan as normal. Budgets in the config are enforced by `tri.py`. If a run passes its time box,
-it skips the remaining gap rounds and goes straight to verification.
+Grok Build plan as normal. `tri.py` hard-stops on the USD and page budgets. The time box is advisory:
+if a run passes it, `tri.py` warns, remaining gap rounds are skipped, and verification still runs.
 
 ## Install
 
@@ -164,7 +164,7 @@ command saves raw output to the run folder and prints a short summary, so the ag
 | `quote <run> <id> "<phrase>"` | Prints the page's exact sentences for a phrase, ready to paste as a quote |
 | `status <run> [--json]` | Elapsed time, estimated spend, counts, phase |
 | `verify <run>` | Fail-closed integrity, citations, quotes, verdicts, spend |
-| `deliver <run>` | Copies artifacts, writes `DONE`, optional webhook/notify |
+| `deliver <run>` | Verifies first, then copies artifacts, writes `DONE`, optional webhook/notify |
 
 Social-network URLs (X, Instagram, TikTok, Facebook, Threads) are skipped by `fetch` by default:
 Firecrawl bills about 30 credits per page there, and last30days already covers social. Use `--social` to force it.

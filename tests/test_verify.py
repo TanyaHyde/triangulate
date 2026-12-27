@@ -20,6 +20,7 @@ QUOTE = "SQLite is a C-language library that implements a SQL database engine."
 PAGE_URL = "https://example.com/sqlite"
 UNREAD_URL = "https://example.com/unread-hit"
 WIKI_URL = "https://en.wikipedia.org/wiki/SQLite_(database)"
+SOCIAL_URL = "https://www.reddit.com/r/sqlite/comments/abc123/write_lock_contention/"
 
 
 def _write_run(base: Path, **opts) -> Path:
@@ -187,6 +188,80 @@ class VerifyTests(unittest.TestCase):
 
     def test_unfetched_brief_citation_fails(self):
         run = _write_run(self.root / "unfetched", cite_unfetched=True)
+        proc = _verify(run)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("not fetched", proc.stdout)
+
+    def _add_social_claim(self, run: Path) -> None:
+        claims = [json.loads(ln) for ln in (run / "claims.jsonl").read_text().splitlines() if ln.strip()]
+        claims.append({
+            "id": "P-1",
+            "importance": "support",
+            "kind": "opinion",
+            "claim": "Practitioners report write-lock friction.",
+            "sources": [{"url": SOCIAL_URL, "quote": "write lock contention", "via": "social"}],
+        })
+        (run / "claims.jsonl").write_text("".join(json.dumps(c) + "\n" for c in claims))
+        checks = [json.loads(ln) for ln in (run / "check.jsonl").read_text().splitlines() if ln.strip()]
+        checks.append({
+            "id": "P-1",
+            "importance": "support",
+            "kind": "opinion",
+            "independent_domains": 0,
+            "quotes": [{"url": SOCIAL_URL, "status": "social", "score": None}],
+            "flag": [],
+            "primary_source": False,
+        })
+        (run / "check.jsonl").write_text("".join(json.dumps(c) + "\n" for c in checks))
+        sources = [json.loads(ln) for ln in (run / "sources.jsonl").read_text().splitlines() if ln.strip()]
+        sources.append({
+            "id": tri.url_id(SOCIAL_URL),
+            "url": SOCIAL_URL,
+            "title": "Write lock contention",
+            "date": None,
+            "excerpt": "",
+            "found_by": ["pulse"],
+            "domain": "reddit.com",
+        })
+        (run / "sources.jsonl").write_text("".join(json.dumps(s) + "\n" for s in sources))
+        (run / "candidates.txt").write_text("".join(
+            f"{r['id']}\t{r['url']}\t{r.get('date')}\t{','.join(r.get('found_by', []))}\t{r.get('title', '')}\n"
+            for r in sources
+        ))
+
+    def test_unfetched_social_citation_passes_when_scoped(self):
+        run = _write_run(self.root / "social-cite")
+        self._add_social_claim(run)
+        brief = (run / "brief.md").read_text()
+        brief = brief.replace(
+            "## Sources\n",
+            "## What people are saying (social, last 30 days)\n"
+            f"- Practitioners report write-lock friction. Opinion, not verified fact. {SOCIAL_URL}\n"
+            "## Sources\n",
+        )
+        brief = brief.replace(
+            f"[1] SQLite, example.com, 2026. {PAGE_URL}",
+            f"[1] SQLite, example.com, 2026. {PAGE_URL}\n"
+            f"[2] Reddit pulse, reddit.com. {SOCIAL_URL}",
+        )
+        (run / "brief.md").write_text(brief)
+        self.assertFalse((run / "pages" / f"{tri.url_id(SOCIAL_URL)}.md").exists())
+        proc = _verify(run)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("VERIFY OK", proc.stdout)
+
+    def test_unfetched_social_url_in_findings_fails(self):
+        run = _write_run(
+            self.root / "social-finding",
+            finding=f"1. **SQLite is a SQL library** (confidence: high). It is a C library. [1] {SOCIAL_URL}",
+        )
+        self._add_social_claim(run)
+        brief = (run / "brief.md").read_text().replace(
+            f"[1] SQLite, example.com, 2026. {PAGE_URL}",
+            f"[1] SQLite, example.com, 2026. {PAGE_URL}\n"
+            f"[2] Reddit pulse, reddit.com. {SOCIAL_URL}",
+        )
+        (run / "brief.md").write_text(brief)
         proc = _verify(run)
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("not fetched", proc.stdout)

@@ -55,7 +55,8 @@ When the user gives a config path, or asks for an unattended / headless run:
 3. Follow the phase machine in `state.json`: `scoped` → `swept` → `researched` → `checked` →
    `verified` → `briefed` → `delivered`. After each phase, `tri mark <run> <phase>` and `tri status <run> --json`.
 4. If the session dies, `tri resume <run>` prints the next phase. Continue from there.
-5. Finish with `tri deliver <run>` so artifacts survive VM teardown.
+5. Finish with `tri deliver <run>` so artifacts survive VM teardown. Delivery runs `tri verify` first
+   and refuses to copy artifacts if verification fails, unless `--force` is passed.
 
 Interactive questions without a config file still work: write a one-off JSON config from the question
 and mode, then `tri run`.
@@ -92,7 +93,8 @@ Pick from the user's words or the config `mode`. Default **standard**. Say the m
 | Default page cap | 8 | 20 | 40 |
 
 Page caps count fetched pages, not search results. Cache hits are free and don't count.
-`tri` enforces `budget.usd`, `budget.minutes`, and `budget.pages` from the run config.
+`tri` hard-stops on `budget.usd` and `budget.pages`. `budget.minutes` is an advisory time box: an
+overrun prints a warning and the run continues so `check` and `verify` can still finish.
 
 **Time box rule.** Run `tri status <run>` after each phase. If elapsed time passes the box, skip the
 remaining gap rounds and go straight to Verify. A brief on time beats a perfect brief late.
@@ -104,7 +106,8 @@ remaining gap rounds and go straight to Verify. A brief on time beats a perfect 
 - Interactive runs: if the question is ambiguous in a way that changes the answer (which market, which
   time frame, what "best" means), ask ONE question. Otherwise assume, and state the assumption in the brief.
 - `tri run <config>` or `tri init "<short slug>" --mode <mode> --question "<full question>"` creates the
-  run folder and prints its path: that is `<run>`. Same-day slug collisions are refused unless `--resume`.
+  run folder and prints its path: that is `<run>`. `tri init` refuses a same-day slug collision unless
+  `--resume`. `tri run` appends a time suffix when that day's folder already exists.
 - `tri mark <run> scoped` if the phase is not already scoped.
 
 ### 2. First sweep (everything at once)
@@ -252,7 +255,9 @@ then `tri verify <run>`, then `tri deliver <run>` when a delivery target is conf
 ```
 
 Keep a blank line before the final `---`. A `---` directly under a text line renders that line as a heading.
-Every finding needs at least one `[n]` citation. Every `[n]` needs a `## Sources` line with a fetched URL.
+Every finding needs at least one `[n]` citation. Every `[n]` needs a `## Sources` line with a URL.
+Findings URLs must be fetched pages. Social/opinion citations may use an unfetched post URL when the
+claim source is marked `via: social`.
 
 **Confidence rules**
 - **high**: quote check passed, 2+ independent sites (not copies of one press release), verifier confirmed or

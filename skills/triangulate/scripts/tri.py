@@ -389,20 +389,61 @@ def budget_of(run: Path) -> dict:
     return budget
 
 
+_TIME_BOX_WARNED = False
+
+
+def run_started(meta: dict) -> float:
+    raw = meta.get("started")
+    if raw is None or raw == "":
+        return time.time()
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return time.time()
+
+
+def elapsed_minutes(run: Path) -> float:
+    return (time.time() - run_started(load_run_meta(run))) / 60.0
+
+
+def time_box_overrun(run: Path) -> tuple[float, float] | None:
+    budget = budget_of(run)
+    if budget.get("minutes") is None:
+        return None
+    elapsed_min = elapsed_minutes(run)
+    limit = float(budget["minutes"])
+    if elapsed_min > limit + 1e-9:
+        return elapsed_min, limit
+    return None
+
+
+def warn_time_box(run: Path) -> bool:
+    """Wall-clock minutes are advisory: warn and keep going so check/verify can finish."""
+    global _TIME_BOX_WARNED
+    overrun = time_box_overrun(run)
+    if not overrun:
+        return False
+    elapsed_min, limit = overrun
+    if not _TIME_BOX_WARNED:
+        print(
+            f"WARN time box exceeded: minutes {elapsed_min:.1f} > {limit}. "
+            "Skip remaining gap rounds and proceed to Verify.",
+            file=sys.stderr,
+        )
+        _TIME_BOX_WARNED = True
+    return True
+
+
 def enforce_budget(run: Path, *, extra_usd: float = 0.0, extra_pages: int = 0) -> None:
     budget = budget_of(run)
-    meta = load_run_meta(run)
-    started = float(meta.get("started") or time.time())
-    elapsed_min = (time.time() - started) / 60.0
     spent = spend_total(run)
     pages = pages_read(run)
     problems = []
     if budget.get("usd") is not None and spent + extra_usd > float(budget["usd"]) + 1e-9:
         problems.append(f"usd {spent + extra_usd:.3f} > {budget['usd']}")
-    if budget.get("minutes") is not None and elapsed_min > float(budget["minutes"]) + 1e-9:
-        problems.append(f"minutes {elapsed_min:.1f} > {budget['minutes']}")
     if budget.get("pages") is not None and pages + extra_pages > int(budget["pages"]):
         problems.append(f"pages {pages + extra_pages} > {budget['pages']}")
+    warn_time_box(run)
     if problems:
         sys.exit("ERROR: budget exceeded: " + "; ".join(problems))
 
@@ -1018,20 +1059,24 @@ def cmd_search(a) -> None:
         print("nothing to run (all search ids already done)")
         return
     rows, errors, per = [], [], {}
-    with cf.ThreadPoolExecutor(max_workers=8) as ex:
-        for s, r in ex.map(_one_search, todo):
-            mode = s.get("mode", "advanced")
-            if "_error" in r:
-                errors.append(f"{s['id']}: {r['_error'][:160]}")
-                continue
-            spend(run, f"search:{mode}", COST.get(f"search:{mode}", 0.005), s["id"])
-            atomic_write(run / "search" / f"{s['id']}.json", json.dumps({"spec": s, "response": r}, indent=1))
-            res = r.get("results", [])
-            per[s["id"]] = len(res)
-            for x in res:
-                rows.append({"url": x.get("url", ""), "title": x.get("title", ""), "date": x.get("publish_date"),
-                             "excerpt": " … ".join(x.get("excerpts") or [])[:1500], "found_by": [s["id"]]})
-    new = add_sources(run, rows)
+    new = 0
+    try:
+        with cf.ThreadPoolExecutor(max_workers=8) as ex:
+            for s, r in ex.map(_one_search, todo):
+                mode = s.get("mode", "advanced")
+                if "_error" in r:
+                    errors.append(f"{s['id']}: {r['_error'][:160]}")
+                    continue
+                spend(run, f"search:{mode}", COST.get(f"search:{mode}", 0.005), s["id"])
+                atomic_write(run / "search" / f"{s['id']}.json", json.dumps({"spec": s, "response": r}, indent=1))
+                res = r.get("results", [])
+                per[s["id"]] = len(res)
+                for x in res:
+                    rows.append({"url": x.get("url", ""), "title": x.get("title", ""), "date": x.get("publish_date"),
+                                 "excerpt": " … ".join(x.get("excerpts") or [])[:1500], "found_by": [s["id"]]})
+    finally:
+        if rows:
+            new = add_sources(run, rows)
     total = len(read_jsonl(run / "sources.jsonl"))
     print(f"searches run: {len(per)}  results: {sum(per.values())}  new unique URLs: {new}  total sources: {total}")
     for e in errors:
@@ -1410,6 +1455,7 @@ def cmd_quote(a) -> None:
 
 def cmd_check(a) -> None:
     run = run_dir(a.run)
+    warn_time_box(run)
     claims = merge_claims(run)
     if not claims:
         sys.exit("no claims yet: researchers write claims/<role>.jsonl first.")
@@ -1463,7 +1509,7 @@ def cmd_check(a) -> None:
 
 def status_payload(run: Path) -> dict:
     meta = load_run_meta(run)
-    mins = (time.time() - float(meta.get("started") or time.time())) / 60
+    mins = (time.time() - run_started(meta)) / 60
     sp = read_jsonl(run / "spend.jsonl")
     by: dict[str, float] = {}
     for s in sp:
@@ -1552,6 +1598,7 @@ def _section(body: str, heading: str) -> str:
 def cmd_verify(a) -> None:
     """Fail closed on mixed IDs, spend drift, quote mismatches, citations, and broken hand-offs."""
     run = run_dir(a.run)
+    warn_time_box(run)
     errors: list[str] = []
     warns: list[str] = []
     JSONL_WARNINGS.clear()
@@ -1721,7 +1768,37 @@ def cmd_verify(a) -> None:
             if not urls:
                 errors.append(f"Sources [{n}] has no URL")
         cited_urls = {clean_cited_url(u) for u in extract_urls(body)}
-        missing = [u for u in cited_urls if url_id(u) not in fetched_ids]
+        social_sec = _section(body, "What people are saying (social, last 30 days)")
+        findings_ids = {url_id(u) for u in extract_urls(findings)}
+        social_sec_ids = {url_id(u) for u in extract_urls(social_sec)}
+        social_claim_ids = {
+            url_id(s.get("url", ""))
+            for c in claims
+            for s in c.get("sources", [])
+            if s.get("via") == "social" and s.get("url")
+        }
+        social_file_ids: set[str] = set()
+        if (run / "social").is_dir():
+            social_blob = "\n".join(
+                p.read_text(errors="ignore")
+                for p in (run / "social").glob("*")
+                if p.is_file()
+            )
+            social_file_ids = {url_id(u) for u in extract_urls(social_blob)}
+        missing = []
+        for u in cited_urls:
+            uid = url_id(u)
+            if uid in fetched_ids:
+                continue
+            # Findings stay fail-closed: factual citations must be fetched pages.
+            if uid in findings_ids:
+                missing.append(u)
+                continue
+            if uid in social_claim_ids:
+                continue
+            if uid in social_sec_ids and (uid in social_claim_ids or uid in social_file_ids):
+                continue
+            missing.append(u)
         if missing:
             errors.append(f"brief cites {len(missing)} URL(s) that were not fetched")
         claim_urls = {norm_url(s.get("url", "")) for c in claims for s in c.get("sources", []) if s.get("url")}
@@ -1797,6 +1874,12 @@ def cmd_verify(a) -> None:
 
 def cmd_deliver(a) -> None:
     run = run_dir(a.run)
+    if not getattr(a, "force", False):
+        try:
+            cmd_verify(argparse.Namespace(run=str(run)))
+        except SystemExit as e:
+            if e.code not in (0, None):
+                sys.exit("ERROR: deliver refused because verify failed. Pass --force to override.")
     meta = load_run_meta(run)
     deliver = meta.get("deliver") or {}
     target = Path(a.target or deliver.get("target_dir") or "")
@@ -1880,7 +1963,7 @@ def main() -> None:
     s = sub.add_parser("status"); s.add_argument("run"); s.add_argument("--json", action="store_true"); s.set_defaults(f=cmd_status)
     s = sub.add_parser("verify"); s.add_argument("run"); s.set_defaults(f=cmd_verify)
     s = sub.add_parser("deliver"); s.add_argument("run"); s.add_argument("--target"); s.add_argument("--webhook")
-    s.add_argument("--notify"); s.set_defaults(f=cmd_deliver)
+    s.add_argument("--notify"); s.add_argument("--force", action="store_true"); s.set_defaults(f=cmd_deliver)
     a = ap.parse_args()
     a.f(a)
 
